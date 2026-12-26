@@ -125,13 +125,70 @@ window.addEventListener('blur', () => {
   }
 });
 
+function resetAllTouchInputs() {
+  ['left', 'right', 'up', 'down', 'jump', 'attack'].forEach((k) => {
+    touchState[k] = false;
+  });
+  document.querySelectorAll('[data-touch]').forEach((btn) => btn.classList.remove('is-pressed'));
+}
+
 function bindTouchControls() {
+  const touchDock = document.getElementById('touch-dock');
   const buttons = document.querySelectorAll('[data-touch]');
+
+  // Prevent iOS Safari pinch-zoom / double-tap zoom / context menu during rapid thumb play
+  ['gesturestart', 'gesturechange', 'contextmenu'].forEach((evtName) => {
+    touchDock.addEventListener(evtName, (e) => e.preventDefault(), { passive: false });
+    canvas.addEventListener(evtName, (e) => e.preventDefault(), { passive: false });
+  });
+
+  // Recompute active buttons from all live touches (enables smooth thumb-sliding across D-pad & Jump->Attack!)
+  const syncActiveTouches = (touchList) => {
+    const activeActions = new Set();
+    for (let i = 0; i < touchList.length; i++) {
+      const t = touchList[i];
+      const targetBtn = document.elementFromPoint(t.clientX, t.clientY)?.closest?.('[data-touch]');
+      if (targetBtn) {
+        activeActions.add(targetBtn.getAttribute('data-touch'));
+      }
+    }
+
+    ['left', 'right', 'up', 'down', 'jump', 'attack'].forEach((action) => {
+      const wasActive = touchState[action];
+      const isActive = activeActions.has(action);
+      if (!wasActive && isActive) {
+        if (action === 'jump') touchState.jumpJustPressed = true;
+        if (action === 'attack') touchState.attackJustPressed = true;
+      }
+      touchState[action] = isActive;
+    });
+
+    buttons.forEach((btn) => {
+      const act = btn.getAttribute('data-touch');
+      btn.classList.toggle('is-pressed', activeActions.has(act));
+    });
+  };
+
+  const handleTouchEvent = (e) => {
+    if (e.cancelable) e.preventDefault();
+    window.focus();
+    sound.init();
+    syncActiveTouches(e.touches);
+  };
+
+  touchDock.addEventListener('touchstart', handleTouchEvent, { passive: false });
+  touchDock.addEventListener('touchmove', handleTouchEvent, { passive: false });
+  touchDock.addEventListener('touchend', handleTouchEvent, { passive: false });
+  touchDock.addEventListener('touchcancel', handleTouchEvent, { passive: false });
+
+  // Desktop mouse pointer fallback (for 2-in-1 / desktop testing)
   buttons.forEach((btn) => {
     const action = btn.getAttribute('data-touch');
 
-    const press = (e) => {
+    const mousePress = (e) => {
+      if (e.pointerType && e.pointerType !== 'mouse') return;
       e.preventDefault();
+      window.focus();
       sound.init();
       if (!touchState[action]) {
         if (action === 'jump') touchState.jumpJustPressed = true;
@@ -141,16 +198,17 @@ function bindTouchControls() {
       btn.classList.add('is-pressed');
     };
 
-    const release = (e) => {
+    const mouseRelease = (e) => {
+      if (e.pointerType && e.pointerType !== 'mouse') return;
       e.preventDefault();
       touchState[action] = false;
       btn.classList.remove('is-pressed');
     };
 
-    btn.addEventListener('pointerdown', press);
-    btn.addEventListener('pointerup', release);
-    btn.addEventListener('pointercancel', release);
-    btn.addEventListener('pointerleave', release);
+    btn.addEventListener('pointerdown', mousePress);
+    btn.addEventListener('pointerup', mouseRelease);
+    btn.addEventListener('pointercancel', mouseRelease);
+    btn.addEventListener('pointerleave', mouseRelease);
   });
 }
 
@@ -533,6 +591,7 @@ function showMatchOverModal(winnerSide) {
     `強打・技あり決定: ${gameState.stats.spikeWinners}本`;
 
   document.getElementById('result-overlay').classList.remove('is-hidden');
+  syncTouchDockModalState();
 }
 
 // ============================================================================
@@ -703,11 +762,21 @@ function isAnyModalOpen() {
   );
 }
 
+function syncTouchDockModalState() {
+  const modalOpen = isAnyModalOpen();
+  const touchDock = document.getElementById('touch-dock');
+  touchDock.classList.toggle('is-suppressed', modalOpen);
+  if (modalOpen) {
+    resetAllTouchInputs();
+  }
+}
+
 function hideAllOverlays() {
   document.getElementById('setup-overlay').classList.add('is-hidden');
   document.getElementById('guide-overlay').classList.add('is-hidden');
   document.getElementById('pause-overlay').classList.add('is-hidden');
   document.getElementById('result-overlay').classList.add('is-hidden');
+  syncTouchDockModalState();
 }
 
 function renderCharacterCards() {
@@ -802,6 +871,7 @@ function togglePauseMenu() {
   const guideEl = document.getElementById('guide-overlay');
   if (!guideEl.classList.contains('is-hidden')) {
     guideEl.classList.add('is-hidden');
+    syncTouchDockModalState();
     return;
   }
 
@@ -819,12 +889,14 @@ function togglePauseMenu() {
     gameState.phase = 'PAUSED';
     pauseEl.classList.remove('is-hidden');
   }
+  syncTouchDockModalState();
 }
 
 function openSetupOverlay() {
   hideAllOverlays();
   document.getElementById('hud-overlay').classList.add('is-hidden');
   document.getElementById('setup-overlay').classList.remove('is-hidden');
+  syncTouchDockModalState();
   initDemoMatch();
 }
 
@@ -915,6 +987,7 @@ function wireUiEvents() {
       gameState.phase = 'PAUSED';
     }
     document.getElementById('guide-overlay').classList.remove('is-hidden');
+    syncTouchDockModalState();
   });
 
   document.getElementById('btn-close-guide').addEventListener('click', () => {
@@ -926,6 +999,7 @@ function wireUiEvents() {
     ) {
       gameState.phase = gameState.previousPhaseBeforePause;
     }
+    syncTouchDockModalState();
   });
 
   // Sound Mute Toggle
@@ -937,11 +1011,14 @@ function wireUiEvents() {
     if (!muted) sound.playUiClick();
   });
 
-  // Touch Controller Dock Toggle
+  // Touch Controller Dock Toggle (auto-enabled on iPhone / iPad / Android touch devices)
   const touchDock = document.getElementById('touch-dock');
   const touchToggleBtn = document.getElementById('btn-touch-toggle');
-  const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
-  let touchVisible = isCoarsePointer;
+  const isTouchDevice =
+    window.matchMedia('(pointer: coarse)').matches ||
+    navigator.maxTouchPoints > 0 ||
+    'ontouchstart' in window;
+  let touchVisible = isTouchDevice;
   if (touchVisible) {
     touchDock.classList.add('is-visible');
     touchToggleBtn.classList.add('is-active');
@@ -954,6 +1031,8 @@ function wireUiEvents() {
     touchDock.classList.toggle('force-hidden', !touchVisible);
     touchToggleBtn.classList.toggle('is-active', touchVisible);
   });
+
+  syncTouchDockModalState();
 }
 
 // ============================================================================
