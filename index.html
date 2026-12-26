@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>IGNITE VOLLEY - 熱血アリーナ2Dバレーボール</title>
+  <meta name="description" content="ブラウザで遊べる本格・熱血アリーナ2Dバレーボールゲーム。4タイプの選手選択、4種のスマッシュ打ち分けとダイビングレシーブによる硬派な読み合い。CPU対戦・ローカル2人対戦・スマホタッチ操作対応。" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23f8fafc' stroke='%230f172a' stroke-width='4'/%3E%3Cpath d='M8 22 Q32 10 56 24' fill='none' stroke='%23f59e0b' stroke-width='8'/%3E%3Cpath d='M10 44 Q32 54 54 40' fill='none' stroke='%231d4ed8' stroke-width='8'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Arena Broadcast Header -->
+    <header class="top-bar">
+      <div class="brand-group">
+        <h1 class="brand-title">IGNITE <span class="brand-accent">VOLLEY</span></h1>
+        <span class="brand-subtitle">熱血アリーナ 2D TACTICAL VOLLEYBALL</span>
+      </div>
+
+      <nav class="top-actions" aria-label="ゲーム操作メニュー">
+        <button type="button" id="btn-guide" class="btn btn-subtle" aria-label="操作と打ち分けガイドを開く">
+          戦術・操作ガイド
+        </button>
+        <button type="button" id="btn-touch-toggle" class="btn btn-subtle" aria-label="画面タッチコントローラーの表示切替">
+          タッチ操作
+        </button>
+        <button type="button" id="btn-sound-toggle" class="btn btn-subtle is-active" aria-label="効果音のオン・オフ切替">
+          音 ON
+        </button>
+        <button type="button" id="btn-pause-menu" class="btn" aria-label="ポーズまたは試合設定を開く">
+          試合設定
+        </button>
+      </nav>
+    </header>
+
+    <!-- Main 16:9 Arena Viewport -->
+    <main class="stage-wrapper" id="stage-wrapper">
+      <canvas id="game-canvas" width="1280" height="720"></canvas>
+
+      <!-- Live Broadcast Scorebug HUD -->
+      <section id="hud-overlay" class="hud-overlay is-hidden" aria-label="スコアボード">
+        <div class="hud-team hud-team-1p">
+          <div class="hud-team-meta">
+            <div class="hud-tag-row">
+              <span class="hud-side-badge" id="hud-1p-badge">1P</span>
+              <span class="hud-serve-dot" id="hud-1p-serve" title="サーブ権"></span>
+            </div>
+            <span class="hud-char-name" id="hud-1p-name">翔 (ショウ)</span>
+          </div>
+          <span class="hud-score" id="hud-1p-score">0</span>
+        </div>
+
+        <div class="hud-center">
+          <span class="hud-target-label" id="hud-match-rule">10 PTS</span>
+          <span class="hud-rally-count" id="hud-rally-text">RALLY 0</span>
+        </div>
+
+        <div class="hud-team hud-team-2p">
+          <div class="hud-team-meta">
+            <div class="hud-tag-row">
+              <span class="hud-serve-dot" id="hud-2p-serve" title="サーブ権"></span>
+              <span class="hud-side-badge" id="hud-2p-badge">CPU</span>
+            </div>
+            <span class="hud-char-name" id="hud-2p-name">疾風 (ハヤテ)</span>
+          </div>
+          <span class="hud-score" id="hud-2p-score">0</span>
+        </div>
+      </section>
+
+      <!-- Match Setup & Character Select Overlay -->
+      <section id="setup-overlay" class="overlay-screen" aria-label="試合設定・選手選択">
+        <div class="setup-card">
+          <div class="setup-header">
+            <div>
+              <p class="setup-kicker">ARENA MATCH SETUP</p>
+              <h2 class="setup-title">選手＆ルール選択</h2>
+            </div>
+            <p class="setup-desc">ゲージ技なし。4種のスマッシュ打ち分けとダイビングで勝負する硬派2Dバレー！</p>
+          </div>
+
+          <!-- Match Options Row -->
+          <div class="config-grid">
+            <div class="config-block">
+              <span class="config-label">対戦モード</span>
+              <div class="segmented-group" id="opt-mode">
+                <button type="button" class="seg-btn is-selected" data-mode="cpu" id="mode-btn-cpu">1P vs CPU</button>
+                <button type="button" class="seg-btn" data-mode="2p" id="mode-btn-2p">1P vs 2P (2人対戦)</button>
+              </div>
+            </div>
+
+            <div class="config-block" id="cpu-diff-block">
+              <span class="config-label">CPUレベル</span>
+              <div class="segmented-group" id="opt-difficulty">
+                <button type="button" class="seg-btn" data-diff="easy" id="diff-btn-easy">初級</button>
+                <button type="button" class="seg-btn is-selected" data-diff="normal" id="diff-btn-normal">中級</button>
+                <button type="button" class="seg-btn" data-diff="hard" id="diff-btn-hard">上級</button>
+                <button type="button" class="seg-btn" data-diff="ace" id="diff-btn-ace">極級</button>
+              </div>
+            </div>
+
+            <div class="config-block">
+              <span class="config-label">マッチポイント (デュース: 2点差決着)</span>
+              <div class="segmented-group" id="opt-points">
+                <button type="button" class="seg-btn" data-pts="5" id="pts-btn-5">5点</button>
+                <button type="button" class="seg-btn is-selected" data-pts="10" id="pts-btn-10">10点</button>
+                <button type="button" class="seg-btn" data-pts="15" id="pts-btn-15">15点</button>
+                <button type="button" class="seg-btn is-selected" data-deuce="toggle" id="btn-deuce-toggle">デュースON</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 1P & 2P/CPU Character Roster Selection -->
+          <div class="roster-columns">
+            <div class="roster-panel">
+              <div class="roster-panel-header">
+                <span class="roster-side-title"><span class="dot-1p"></span> 1P (左コート)</span>
+              </div>
+              <div class="char-grid" id="roster-1p"></div>
+              <p class="char-detail-summary" id="summary-1p"></p>
+            </div>
+
+            <div class="roster-panel">
+              <div class="roster-panel-header">
+                <span class="roster-side-title"><span class="dot-2p"></span> <span id="roster-2p-label">CPU (右コート)</span></span>
+              </div>
+              <div class="char-grid" id="roster-2p"></div>
+              <p class="char-detail-summary" id="summary-2p"></p>
+            </div>
+          </div>
+
+          <div class="setup-footer">
+            <div class="quick-controls-hint" id="setup-controls-hint">
+              <span><kbd class="kbd-chip">A/D</kbd><kbd class="kbd-chip">←/→</kbd>移動</span>
+              <span><kbd class="kbd-chip">W</kbd><kbd class="kbd-chip">↑</kbd>ジャンプ</span>
+              <span><kbd class="kbd-chip">Space</kbd><kbd class="kbd-chip">F</kbd><kbd class="kbd-chip">Enter</kbd>空中で強打＋方向打ち分け / 地上でダイブ</span>
+            </div>
+            <button type="button" id="btn-start-match" class="btn btn-primary">
+              試合開始 (KICK OFF!)
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tactical Controls & 4-Way Spike Guide Overlay -->
+      <section id="guide-overlay" class="overlay-screen is-hidden" aria-label="戦術・操作ガイド">
+        <div class="guide-card">
+          <div class="setup-header">
+            <div>
+              <p class="setup-kicker">TACTICAL VOLLEYBALL MANUAL</p>
+              <h2 class="setup-title">打ち分け＆操作ガイド</h2>
+            </div>
+            <button type="button" id="btn-close-guide" class="btn">閉じる</button>
+          </div>
+
+          <div class="shot-guide-grid">
+            <div class="shot-item">
+              <span class="shot-item-title">1. ストレート強打 (方向なし / 前＋強打)</span>
+              <p class="shot-item-desc">相手コート奥へ高速で突き刺す基本にして最強のスパイク。打点が高いほど鋭く伸びる。</p>
+            </div>
+            <div class="shot-item">
+              <span class="shot-item-title">2. 鋭角スパイク (空中で 下＋強打)</span>
+              <p class="shot-item-desc">ネット際で真下近くへ叩きつける速攻決定打！後衛から撃つとネットに掛かりやすいので注意。</p>
+            </div>
+            <div class="shot-item">
+              <span class="shot-item-title">3. 軟打フェイント (空中で 後＋強打)</span>
+              <p class="shot-item-desc">勢いを殺してネット直後にポトリと落とす技ありショット。深めに守る相手の裏を突ける！</p>
+            </div>
+            <div class="shot-item">
+              <span class="shot-item-title">4. ハイロブ (空中で 上＋強打)</span>
+              <p class="shot-item-desc">前進してきた相手の頭上を越えてコート最奥ライン際を狙う高いループショット。</p>
+            </div>
+            <div class="shot-item">
+              <span class="shot-item-title">ダイビング＆3タッチルール</span>
+              <p class="shot-item-desc">ボールに触れるだけで自動レシーブ／トス（自陣3回まで）。地上で強打ボタンを押すと床を滑るダイビングレシーブ！</p>
+            </div>
+            <div class="shot-item">
+              <span class="shot-item-title">通常サーブ＆ジャンプサーブ</span>
+              <p class="shot-item-desc">サーブ時にそのまま強打で安定サーブ。先にジャンプでトスを上げて空中で強打すると渾身のジャンプサーブ！</p>
+            </div>
+          </div>
+
+          <div class="shot-item">
+            <span class="shot-item-title">キーボード操作一覧</span>
+            <p class="shot-item-desc">
+              <strong>【1P vs CPU】</strong> 移動: A/D または ←/→ ｜ ジャンプ: W または ↑ ｜ 打ち分け上下: W/S または ↑/↓ ｜ 強打・ダイブ: Space / F / J / Z / Enter<br />
+              <strong>【1P vs 2P ローカル対戦】</strong> 1P(左): 移動 A/D・ジャンプ W・下狙い S・強打/ダイブ F または Space ｜ 2P(右): 移動 ←/→・ジャンプ ↑・下狙い ↓・強打/ダイブ Enter または /
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section id="pause-overlay" class="overlay-screen is-hidden" aria-label="一時停止メニュー">
+        <div class="dialog-card">
+          <p class="setup-kicker">TIME OUT</p>
+          <h2 class="setup-title">タイムアウト (一時停止)</h2>
+          <div class="dialog-actions">
+            <button type="button" id="btn-resume" class="btn btn-primary">試合再開</button>
+            <button type="button" id="btn-restart-quick" class="btn">最初からやり直す</button>
+            <button type="button" id="btn-back-setup" class="btn btn-subtle">選手・ルール変更へ</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Match Result Overlay -->
+      <section id="result-overlay" class="overlay-screen is-hidden" aria-label="試合結果">
+        <div class="dialog-card">
+          <p class="setup-kicker" id="result-kicker">GAME SET!</p>
+          <h2 class="result-winner-banner" id="result-winner-text">1P WIN!!</h2>
+          <div class="result-scoreline" id="result-score-text">10 - 7</div>
+          <div class="result-stats-row">
+            <span id="result-stat-rally">最長ラリー: 0回</span>
+            <span id="result-stat-spikes">強打決定: 0本</span>
+          </div>
+          <div class="dialog-actions">
+            <button type="button" id="btn-rematch" class="btn btn-primary">もう一戦！(REMATCH)</button>
+            <button type="button" id="btn-result-setup" class="btn">選手・設定変更</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Mobile / Tablet Virtual Arcade Touch Pad -->
+    <section id="touch-dock" class="touch-dock" aria-label="タッチコントローラー">
+      <div class="touch-dpad">
+        <button type="button" class="touch-btn" data-touch="left" id="touch-left">
+          ◀<span class="touch-btn-sub">左 / 軟打</span>
+        </button>
+        <div style="display: flex; flex-direction: column; gap: 5px;">
+          <button type="button" class="touch-btn" style="flex: 1;" data-touch="up" id="touch-up">
+            ▲<span class="touch-btn-sub">ロブ</span>
+          </button>
+          <button type="button" class="touch-btn" style="flex: 1;" data-touch="down" id="touch-down">
+            ▼<span class="touch-btn-sub">鋭角</span>
+          </button>
+        </div>
+        <button type="button" class="touch-btn" data-touch="right" id="touch-right">
+          ▶<span class="touch-btn-sub">右 / 前</span>
+        </button>
+      </div>
+
+      <div class="touch-actions">
+        <button type="button" class="touch-btn touch-action-btn touch-action-jump" data-touch="jump" id="touch-jump">
+          JUMP<span class="touch-btn-sub">ジャンプ</span>
+        </button>
+        <button type="button" class="touch-btn touch-action-btn touch-action-attack" data-touch="attack" id="touch-attack">
+          ATTACK<span class="touch-btn-sub">強打 / ダイブ</span>
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
