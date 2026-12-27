@@ -1,25 +1,21 @@
 /* ==========================================================================
-   IGNITE VOLLEY - Design System & Layout (Vanilla CSS)
+   IGNITE VOLLEY - Design System & iPhone Landscape / Virtual Stick Layout
    Theme: High-Intensity Indoor Arena / Sports Anime Broadcast
    ========================================================================== */
 
 :root {
-  /* Surfaces */
   --bg-arena-deep: #0c1017;
   --bg-arena-panel: #151c26;
   --bg-arena-elevated: #1e2736;
   --bg-arena-hover: #283447;
 
-  /* Borders & Dividers (neutral structural tones, no glowing colored borders) */
   --border-subtle: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.18);
+  --border-strong: rgba(255, 255, 255, 0.19);
 
-  /* Typography */
   --text-primary: #f5f7fa;
   --text-secondary: #b2becd;
   --text-muted: #7b8898;
 
-  /* Team & Arena Accents (HSL-curated warm crimson, cobalt blue, hardwood amber) */
   --team-1p: hsl(354, 78%, 56%);
   --team-1p-dark: hsl(354, 74%, 40%);
   --team-1p-soft: hsla(354, 78%, 56%, 0.16);
@@ -29,19 +25,14 @@
   --team-2p-soft: hsla(210, 90%, 54%, 0.16);
 
   --accent-amber: hsl(36, 95%, 56%);
-  --accent-amber-dark: hsl(32, 90%, 42%);
-  --accent-hardwood: hsl(31, 62%, 58%);
   --accent-emerald: hsl(152, 68%, 46%);
 
-  /* Typography Stack */
   --font-sans: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", system-ui, -apple-system, sans-serif;
   --font-display: "Impact", "Arial Black", "Hiragino Kaku Gothic StdN", "Noto Sans JP", sans-serif;
 
-  /* Shadows */
   --shadow-panel: 0 20px 48px rgba(0, 0, 0, 0.55);
-  --shadow-button: 0 4px 12px rgba(0, 0, 0, 0.35);
+  --shadow-button: 0 4px 14px rgba(0, 0, 0, 0.4);
 
-  /* Radii */
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
@@ -99,7 +90,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   padding: 7px 14px;
   background: var(--bg-arena-panel);
   border: 1px solid var(--border-subtle);
@@ -114,7 +105,7 @@ body {
 }
 
 .brand-title {
-  font-size: clamp(1.05rem, 2vw, 1.32rem);
+  font-size: clamp(1.02rem, 2vw, 1.32rem);
   font-weight: 900;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -128,7 +119,7 @@ body {
 }
 
 .brand-subtitle {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
   color: var(--text-muted);
   letter-spacing: 0.05em;
@@ -138,7 +129,7 @@ body {
 .top-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
@@ -149,17 +140,17 @@ body {
   background: var(--bg-arena-elevated);
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.03em;
-  padding: 6px 12px;
+  padding: 6px 11px;
   border-radius: var(--radius-sm);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  transition: transform 0.12s ease, background-color 0.15s ease, opacity 0.15s ease;
+  gap: 5px;
+  transition: transform 0.12s ease, background-color 0.15s ease;
   white-space: nowrap;
 }
 
@@ -223,22 +214,23 @@ body {
   touch-action: none;
 }
 
-/* Live Broadcast Scorebug HUD (Overlaid at top of court) */
+/* Live Broadcast Scorebug HUD */
 .hud-overlay {
   position: absolute;
-  top: 12px;
+  top: 10px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   align-items: stretch;
   background: rgba(13, 18, 26, 0.88);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   overflow: hidden;
   pointer-events: none;
   z-index: 5;
-  min-width: min(92%, 520px);
+  min-width: min(92%, 530px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
@@ -379,7 +371,7 @@ body {
 
 .setup-card {
   width: 100%;
-  max-width: 860px;
+  max-width: 870px;
   margin: auto;
   background: var(--bg-arena-panel);
   border: 1px solid var(--border-strong);
@@ -419,7 +411,7 @@ body {
 }
 
 .setup-desc {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--text-secondary);
 }
 
@@ -427,20 +419,20 @@ body {
 .config-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .config-block {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .config-label {
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   font-weight: 800;
   color: var(--text-secondary);
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
 }
 
 .segmented-group {
@@ -459,9 +451,9 @@ body {
   background: transparent;
   color: var(--text-secondary);
   font-family: inherit;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 800;
-  padding: 7px 8px;
+  padding: 6px 7px;
   border-radius: 4px;
   cursor: pointer;
   transition: background-color 0.14s ease, color 0.14s ease;
@@ -478,11 +470,11 @@ body {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
 
-/* Character Selection Roster */
+/* Character Selection Roster & Partner Switcher */
 .roster-columns {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 14px;
+  gap: 12px;
 }
 
 .roster-panel {
@@ -503,12 +495,35 @@ body {
 }
 
 .roster-side-title {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 900;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.partner-cycle-btn {
+  appearance: none;
+  background: var(--bg-arena-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--accent-amber);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease;
+}
+
+.partner-cycle-btn:hover {
+  background: var(--bg-arena-hover);
+}
+
+.partner-cycle-btn.is-hidden {
+  display: none;
 }
 
 .dot-1p {
@@ -539,11 +554,11 @@ body {
   background: var(--bg-arena-panel);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  padding: 7px 10px;
   color: var(--text-primary);
   font-family: inherit;
   cursor: pointer;
-  transition: background-color 0.14s ease, transform 0.1s ease;
+  transition: background-color 0.14s ease;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -571,7 +586,7 @@ body {
 }
 
 .char-name {
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 900;
 }
 
@@ -583,7 +598,7 @@ body {
 }
 
 .char-role {
-  font-size: 0.7rem;
+  font-size: 0.69rem;
   font-weight: 700;
   color: var(--accent-amber);
 }
@@ -592,7 +607,7 @@ body {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 3px;
-  margin-top: 3px;
+  margin-top: 2px;
 }
 
 .stat-pill {
@@ -623,11 +638,11 @@ body {
 .char-detail-summary {
   font-size: 0.74rem;
   color: var(--text-secondary);
-  min-height: 2.2em;
-  line-height: 1.4;
+  min-height: 2.1em;
+  line-height: 1.38;
 }
 
-/* Setup Footer & Shot Quick Guide */
+/* Setup Footer */
 .setup-footer {
   position: sticky;
   bottom: -12px;
@@ -647,7 +662,7 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   color: var(--text-secondary);
 }
 
@@ -657,16 +672,16 @@ body {
   background: var(--bg-arena-elevated);
   border: 1px solid var(--border-strong);
   border-radius: 4px;
-  font-size: 0.71rem;
+  font-size: 0.7rem;
   font-weight: 800;
   color: var(--text-primary);
-  margin-right: 3px;
+  margin-right: 4px;
 }
 
-/* Match Result / Pause Card */
+/* Match Result / Pause / Guide Cards */
 .dialog-card {
   width: 100%;
-  max-width: 460px;
+  max-width: 480px;
   margin: auto;
   background: var(--bg-arena-panel);
   border: 1px solid var(--border-strong);
@@ -676,12 +691,12 @@ body {
   text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 15px;
   touch-action: pan-y;
 }
 
 .result-winner-banner {
-  font-size: 1.65rem;
+  font-size: 1.6rem;
   font-weight: 900;
   font-style: italic;
   letter-spacing: 0.04em;
@@ -698,8 +713,9 @@ body {
 .result-stats-row {
   display: flex;
   justify-content: center;
-  gap: 20px;
-  font-size: 0.82rem;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 0.8rem;
   color: var(--text-secondary);
   padding: 10px;
   background: var(--bg-arena-deep);
@@ -713,19 +729,18 @@ body {
   flex-wrap: wrap;
 }
 
-/* How-to-Play Tactical Guide Modal */
 .guide-card {
   width: 100%;
-  max-width: 680px;
+  max-width: 700px;
   margin: auto;
   background: var(--bg-arena-panel);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  padding: 20px 22px;
+  padding: 18px 20px;
   box-shadow: var(--shadow-panel);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   touch-action: pan-y;
 }
 
@@ -746,17 +761,19 @@ body {
 }
 
 .shot-item-title {
-  font-size: 0.84rem;
+  font-size: 0.83rem;
   font-weight: 900;
   color: var(--accent-amber);
 }
 
 .shot-item-desc {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--text-secondary);
 }
 
-/* Touch Controller Dock (Mobile / Tablet) */
+/* ==========================================================================
+   iPhone-Optimized Virtual Analog Stick + Ergonomic Twin Arcade Buttons
+   ========================================================================== */
 .touch-dock {
   width: 100%;
   max-width: 1120px;
@@ -764,8 +781,8 @@ body {
   display: none;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 6px 10px;
+  gap: 14px;
+  padding: 8px 16px;
   background: var(--bg-arena-panel);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -777,90 +794,176 @@ body {
   display: flex;
 }
 
-.touch-dpad {
-  display: grid;
-  grid-template-columns: 58px 58px 58px;
-  height: 82px;
-  gap: 6px;
+.touch-dock.is-suppressed {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
-.touch-dpad-mid {
+/* Left Thumb: Generous Virtual Analog Stick */
+.joystick-zone {
+  width: 150px;
+  height: 112px;
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  height: 100%;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  touch-action: none;
+  cursor: pointer;
 }
 
-.touch-btn {
-  appearance: none;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-arena-elevated);
-  color: var(--text-primary);
-  border-radius: var(--radius-sm);
-  font-family: inherit;
-  font-size: 0.85rem;
+.joystick-base {
+  width: 106px;
+  height: 106px;
+  border-radius: 50%;
+  background: rgba(16, 23, 34, 0.76);
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.55);
+  transition: border-color 0.15s ease;
+}
+
+.joystick-base.is-active {
+  border-color: rgba(255, 183, 3, 0.75);
+}
+
+.joystick-knob {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, #ffd166 0%, #f59e0b 75%, #b45309 100%);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+}
+
+.joy-dir-hint {
+  position: absolute;
+  font-size: 0.6rem;
   font-weight: 900;
+  color: rgba(255, 255, 255, 0.46);
+  pointer-events: none;
+  letter-spacing: 0.02em;
+  transition: color 0.1s ease, transform 0.1s ease;
+}
+
+.joy-dir-hint.is-lit {
+  color: var(--accent-amber);
+  transform: scale(1.15);
+}
+
+.joy-hint-up {
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.joy-hint-up.is-lit {
+  transform: translateX(-50%) scale(1.15);
+}
+
+.joy-hint-down {
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.joy-hint-down.is-lit {
+  transform: translateX(-50%) scale(1.15);
+}
+
+.joy-hint-left {
+  left: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.joy-hint-left.is-lit {
+  transform: translateY(-50%) scale(1.15);
+}
+
+.joy-hint-right {
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.joy-hint-right.is-lit {
+  transform: translateY(-50%) scale(1.15);
+}
+
+/* Right Thumb: Ergonomic Thumb-Arc Circular Arcade Buttons */
+.touch-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  padding-right: 4px;
+  touch-action: none;
+}
+
+.touch-arc-btn {
+  appearance: none;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+  font-family: inherit;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 2px;
   cursor: pointer;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  transition: transform 0.08s ease, filter 0.12s ease;
 }
 
-.touch-btn-lr {
-  height: 100%;
+.touch-arc-jump {
+  width: 78px;
+  height: 78px;
+  background: radial-gradient(circle at 35% 30%, #2b95ff 0%, #1664c0 85%);
+  margin-bottom: 2px;
 }
 
-.touch-btn-ud {
-  flex: 1;
-  min-height: 0;
+.touch-arc-attack {
+  width: 92px;
+  height: 92px;
+  background: radial-gradient(circle at 35% 30%, #ff5462 0%, #d62839 85%);
+  margin-bottom: 14px; /* Elevated along natural right-thumb arc! */
 }
 
-.touch-btn:active,
-.touch-btn.is-pressed {
+.touch-arc-attack.is-spike-ready {
+  border-color: #ffd166;
+  box-shadow: 0 0 18px rgba(255, 183, 3, 0.55), 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+.touch-arc-btn:active,
+.touch-arc-btn.is-pressed {
+  transform: scale(0.92);
   background: var(--accent-amber) !important;
   color: #11151c !important;
-  transform: scale(0.96);
+  border-color: #ffffff !important;
 }
 
-.touch-btn-sub {
-  font-size: 0.58rem;
-  font-weight: 700;
-  opacity: 0.85;
-  line-height: 1.1;
+.touch-arc-main {
+  font-size: 0.92rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  line-height: 1.05;
 }
 
-.touch-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.touch-arc-sub {
+  font-size: 0.6rem;
+  font-weight: 800;
+  opacity: 0.92;
+  line-height: 1.05;
 }
 
-.touch-action-btn {
-  width: 82px;
-  height: 76px;
-  border-radius: var(--radius-md);
-  font-size: 0.9rem;
-}
-
-.touch-action-attack {
-  background: var(--team-1p);
-  border-color: rgba(255, 255, 255, 0.28);
-  color: #fff;
-  width: 94px;
-}
-
-.touch-action-jump {
-  background: var(--team-2p-dark);
-  border-color: rgba(255, 255, 255, 0.28);
-  color: #fff;
-}
-
-/* Responsive Adjustments */
+/* Responsive Breakpoints */
 @media (max-width: 820px) and (orientation: portrait) {
   .roster-columns {
     grid-template-columns: 1fr;
@@ -870,10 +973,6 @@ body {
 @media (max-width: 820px) {
   .brand-subtitle {
     display: none;
-  }
-
-  .stage-wrapper {
-    max-height: none;
   }
 }
 
@@ -887,7 +986,7 @@ body {
   }
 }
 
-/* Portrait Small Phone Layout */
+/* Portrait Phone Layout */
 @media (max-width: 480px) and (orientation: portrait) {
   .app-shell {
     padding:
@@ -907,35 +1006,30 @@ body {
     min-width: 95%;
   }
 
-  .hud-team {
-    padding: 4px 8px;
+  .joystick-zone {
+    width: 126px;
+    height: 104px;
   }
 
-  .hud-center {
-    min-width: 72px;
-    padding: 2px 8px;
+  .joystick-base {
+    width: 98px;
+    height: 98px;
   }
 
-  .touch-dpad {
-    grid-template-columns: 48px 48px 48px;
-    height: 76px;
-    gap: 5px;
-  }
-
-  .touch-action-btn {
+  .touch-arc-jump {
     width: 72px;
-    height: 68px;
-    font-size: 0.8rem;
+    height: 72px;
   }
 
-  .touch-action-attack {
-    width: 82px;
+  .touch-arc-attack {
+    width: 84px;
+    height: 84px;
+    margin-bottom: 10px;
   }
 }
 
 /* ==========================================================================
-   iPhone / Mobile Landscape Dedicated Layout (横画面最適化)
-   Covers iPhone SE (667x375) through iPhone Pro Max (932x430) + Safari bars
+   iPhone / Mobile Landscape Dedicated Layout (横画面フルコート＆親指最適化)
    ========================================================================== */
 @media (orientation: landscape) and (max-height: 540px) {
   .app-shell {
@@ -947,7 +1041,6 @@ body {
     gap: 4px;
   }
 
-  /* Slim broadcast header so court takes ~90% of vertical screen height */
   .top-bar {
     padding: 3px 10px;
     border-radius: var(--radius-sm);
@@ -967,14 +1060,13 @@ body {
   }
 
   .top-bar .btn {
-    font-size: 0.72rem;
-    padding: 3px 9px;
+    font-size: 0.71rem;
+    padding: 3px 8px;
   }
 
-  /* Compact Scorebug HUD in landscape */
   .hud-overlay {
     top: 5px;
-    min-width: min(74%, 400px);
+    min-width: min(74%, 410px);
     border-radius: var(--radius-sm);
   }
 
@@ -984,7 +1076,7 @@ body {
   }
 
   .hud-side-badge {
-    font-size: 0.62rem;
+    font-size: 0.6rem;
     padding: 0 5px;
   }
 
@@ -1009,12 +1101,12 @@ body {
     font-size: 0.66rem;
   }
 
-  /* Floating Ergonomic Split-Thumb Controls anchored inside iPhone Safe Areas */
+  /* Floating Ergonomic Virtual Stick & Twin Circular Buttons */
   .touch-dock {
     position: fixed;
-    left: max(12px, env(safe-area-inset-left));
-    right: max(12px, env(safe-area-inset-right));
-    bottom: max(8px, env(safe-area-inset-bottom));
+    left: max(10px, env(safe-area-inset-left));
+    right: max(10px, env(safe-area-inset-right));
+    bottom: max(6px, env(safe-area-inset-bottom));
     width: auto;
     max-width: none;
     padding: 0;
@@ -1024,61 +1116,57 @@ body {
     pointer-events: none;
   }
 
-  .touch-dock.is-suppressed {
-    opacity: 0 !important;
-    pointer-events: none !important;
-  }
-
-  .touch-dock.is-suppressed .touch-dpad,
+  .touch-dock.is-suppressed .joystick-zone,
   .touch-dock.is-suppressed .touch-actions {
     pointer-events: none !important;
   }
 
-  .touch-dpad,
+  .joystick-zone,
   .touch-actions {
     pointer-events: auto;
   }
 
-  .touch-dpad {
-    grid-template-columns: 52px 50px 52px;
-    height: 76px;
-    gap: 5px;
+  .joystick-zone {
+    width: 154px;
+    height: 118px;
+    justify-content: flex-start;
+    padding-left: 6px;
   }
 
-  .touch-dpad-mid {
-    gap: 5px;
+  .joystick-base {
+    width: 104px;
+    height: 104px;
+    background: rgba(15, 22, 32, 0.66);
   }
 
-  .touch-dpad .touch-btn {
-    background: rgba(18, 25, 36, 0.72);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-    border-color: rgba(255, 255, 255, 0.25);
-    font-size: 0.8rem;
+  .joystick-knob {
+    width: 44px;
+    height: 44px;
   }
 
   .touch-actions {
-    gap: 8px;
+    gap: 12px;
+    padding-right: 4px;
   }
 
-  .touch-action-btn {
+  .touch-arc-jump {
     width: 74px;
-    height: 68px;
-    font-size: 0.82rem;
+    height: 74px;
+    background: radial-gradient(circle at 35% 30%, rgba(43, 149, 255, 0.85) 0%, rgba(22, 100, 192, 0.82) 85%);
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
   }
 
-  .touch-action-jump {
-    background: rgba(19, 84, 156, 0.78);
+  .touch-arc-attack {
+    width: 88px;
+    height: 88px;
+    margin-bottom: 12px;
+    background: radial-gradient(circle at 35% 30%, rgba(255, 84, 98, 0.88) 0%, rgba(214, 40, 57, 0.85) 85%);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
   }
 
-  .touch-action-attack {
-    width: 84px;
-    background: rgba(230, 57, 70, 0.82);
-  }
-
-  /* Compact 2-Column Landscape Modals (Setup / Guide / Pause / Result) */
+  /* Compact 2-Column Landscape Modals */
   .overlay-screen {
     padding: 6px 10px;
   }
@@ -1105,7 +1193,7 @@ body {
   }
 
   .config-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: 1.25fr 0.9fr 1.05fr;
     gap: 6px;
   }
 
@@ -1114,12 +1202,12 @@ body {
   }
 
   .config-label {
-    font-size: 0.66rem;
+    font-size: 0.65rem;
   }
 
   .seg-btn {
-    font-size: 0.7rem;
-    padding: 4px 5px;
+    font-size: 0.69rem;
+    padding: 4px 4px;
   }
 
   .roster-columns {
@@ -1133,7 +1221,12 @@ body {
   }
 
   .roster-side-title {
-    font-size: 0.72rem;
+    font-size: 0.71rem;
+  }
+
+  .partner-cycle-btn {
+    font-size: 0.66rem;
+    padding: 2px 7px;
   }
 
   .char-grid {
@@ -1150,11 +1243,11 @@ body {
   }
 
   .char-role {
-    font-size: 0.64rem;
+    font-size: 0.63rem;
   }
 
   .char-detail-summary {
-    font-size: 0.68rem;
+    font-size: 0.67rem;
     min-height: 0;
     line-height: 1.25;
   }

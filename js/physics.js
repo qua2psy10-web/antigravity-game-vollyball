@@ -1,84 +1,110 @@
 /**
- * IGNITE VOLLEY - Core 2D Physics, 4-Way Tactical Shot Mechanics & Net Collision
+ * IGNITE VOLLEY - 2v2 & 1v1 Physics, Net Shutout / One-Touch Blocking, Pinpoint Setter Toss & 4-Way Spikes
  */
 
 import { WORLD } from './config.js';
 
-export function createPlayer(side, character) {
+export function createPlayer(side, character, slot = 0, isHuman = false) {
   const isLeft = side === 'left';
+  const baseOffset = slot === 0 ? 310 : 185;
   return {
+    id: `${side}_${slot}`,
     side,
+    slot,               // 0 = Main / Ace, 1 = Partner / Setter
+    isHuman,
     char: character,
-    x: isLeft ? 280 : WORLD.WIDTH - 280,
+    x: isLeft ? baseOffset : WORLD.WIDTH - baseOffset,
     feetY: WORLD.FLOOR_Y,
     vx: 0,
     vy: 0,
     facing: isLeft ? 1 : -1,
     onGround: true,
 
-    // Action states
-    state: 'idle', // 'idle' | 'run' | 'jump' | 'spike' | 'dive' | 'recover'
+    // Action & timing states
+    state: 'idle',      // 'idle' | 'run' | 'jump' | 'spike' | 'block' | 'dive' | 'recover' | 'celebrate'
     diveDir: 0,
     stateTimer: 0,
     swingTimer: 0,
+    jumpElapsed: 0,     // Tracks fresh jump window for Just Block / Shutout!
+    isBlocking: false,
     attackBuffer: 0,
     bufferedAimX: 0,
     bufferedAimY: 0,
     contactCooldown: 0,
+    expression: 'normal', // 'normal' | 'fierce' | 'grit' | 'happy'
+    expressionTimer: 0,
 
     // Animation helpers
-    animPhase: 0,
-    armAngle: 0,
+    animPhase: slot * 1.7,
     squash: 1,
   };
 }
 
 export function createBall() {
   return {
-    x: 280,
+    x: 240,
     y: 480,
     vx: 0,
     vy: 0,
     radius: WORLD.BALL_RADIUS,
     angle: 0,
     angularVel: 0,
-    spin: 0,            // Magnus topspin/backspin factor
-    powerLevel: 0,      // 0 = normal, 1 = spike, 2 = heavy power spike
-    lastShotType: null, // 'straight' | 'sharp' | 'lob' | 'feint' | 'dig' | 'serve'
+    spin: 0,
+    powerLevel: 0,      // 0 = normal, 1 = spike, 2 = heavy smash / shutout
+    lastShotType: null, // 'straight' | 'sharp' | 'lob' | 'feint' | 'dig' | 'toss' | 'serve' | 'jump_serve' | 'block_kill' | 'one_touch'
     lastHitter: null,   // 'left' | 'right'
+    lastHitterId: null, // player.id
     heldBy: 'left',     // 'left' | 'right' | null
+    holderId: null,
     serveTossed: false,
     trail: [],
   };
 }
 
-export function resetPositionsForServe(leftPlayer, rightPlayer, ball, serverSide) {
-  leftPlayer.x = serverSide === 'left' ? 230 : 310;
-  leftPlayer.feetY = WORLD.FLOOR_Y;
-  leftPlayer.vx = 0;
-  leftPlayer.vy = 0;
-  leftPlayer.onGround = true;
-  leftPlayer.state = 'idle';
-  leftPlayer.stateTimer = 0;
-  leftPlayer.swingTimer = 0;
-  leftPlayer.attackBuffer = 0;
-  leftPlayer.contactCooldown = 0;
-  leftPlayer.facing = 1;
+export function resetPositionsForServe(leftTeam, rightTeam, ball, serverSide, serverSlot = 0) {
+  const setupTeam = (team, side) => {
+    const isLeft = side === 'left';
+    const isServingTeam = serverSide === side;
 
-  rightPlayer.x = serverSide === 'right' ? WORLD.WIDTH - 230 : WORLD.WIDTH - 310;
-  rightPlayer.feetY = WORLD.FLOOR_Y;
-  rightPlayer.vx = 0;
-  rightPlayer.vy = 0;
-  rightPlayer.onGround = true;
-  rightPlayer.state = 'idle';
-  rightPlayer.stateTimer = 0;
-  rightPlayer.swingTimer = 0;
-  rightPlayer.attackBuffer = 0;
-  rightPlayer.contactCooldown = 0;
-  rightPlayer.facing = -1;
+    team.forEach((p, idx) => {
+      let targetX;
+      if (team.length === 1) {
+        targetX = isServingTeam ? 225 : 315;
+      } else if (isServingTeam) {
+        // Server stands in back service zone; partner stands ready near front-mid court!
+        const isServer = idx === serverSlot;
+        targetX = isServer ? 195 : 435;
+      } else {
+        // Receiving formation: Main Ace at mid-back (250), Partner at front-mid (425)
+        targetX = idx === 0 ? 245 : 420;
+      }
 
-  const server = serverSide === 'left' ? leftPlayer : rightPlayer;
+      p.x = isLeft ? targetX : WORLD.WIDTH - targetX;
+      p.feetY = WORLD.FLOOR_Y;
+      p.vx = 0;
+      p.vy = 0;
+      p.onGround = true;
+      p.state = 'idle';
+      p.stateTimer = 0;
+      p.swingTimer = 0;
+      p.jumpElapsed = 0;
+      p.isBlocking = false;
+      p.attackBuffer = 0;
+      p.contactCooldown = 0;
+      p.expression = 'normal';
+      p.expressionTimer = 0;
+      p.facing = isLeft ? 1 : -1;
+    });
+  };
+
+  setupTeam(leftTeam, 'left');
+  setupTeam(rightTeam, 'right');
+
+  const servingTeam = serverSide === 'left' ? leftTeam : rightTeam;
+  const server = servingTeam[Math.min(serverSlot, servingTeam.length - 1)];
+
   ball.heldBy = serverSide;
+  ball.holderId = server.id;
   ball.serveTossed = false;
   ball.x = server.x + server.facing * 26;
   ball.y = server.feetY - 68;
@@ -89,13 +115,14 @@ export function resetPositionsForServe(leftPlayer, rightPlayer, ball, serverSide
   ball.powerLevel = 0;
   ball.lastShotType = null;
   ball.lastHitter = null;
+  ball.lastHitterId = null;
   ball.trail = [];
 }
 
 /**
- * Updates a single player's movement, jump, dive, and buffered attack state.
+ * Updates a single athlete's movement, jump, block posture, dive, and animations.
  */
-export function updatePlayer(player, input, dt, isServingHold, callbacks) {
+export function updatePlayer(player, input, dt, isHoldingServe, ball, rallyState, callbacks) {
   const char = player.char;
   const isLeft = player.side === 'left';
   const forward = isLeft ? 1 : -1;
@@ -103,27 +130,35 @@ export function updatePlayer(player, input, dt, isServingHold, callbacks) {
   if (player.contactCooldown > 0) player.contactCooldown = Math.max(0, player.contactCooldown - dt);
   if (player.swingTimer > 0) player.swingTimer = Math.max(0, player.swingTimer - dt);
   if (player.attackBuffer > 0) player.attackBuffer = Math.max(0, player.attackBuffer - dt);
-
-  // Decay squash/stretch back to 1.0
-  player.squash += (1 - player.squash) * Math.min(1, dt * 16);
-
-  // Buffer attack press for crisp responsive aerial spikes
-  if (input.attackJustPressed) {
-    player.attackBuffer = 0.17;
-    player.bufferedAimX = input.moveX;
-    player.bufferedAimY = input.aimY;
-  } else if (player.attackBuffer > 0) {
-    // Allow updating directional aim right up until contact
-    if (input.moveX !== 0) player.bufferedAimX = input.moveX;
-    if (input.aimY !== 0) player.bufferedAimY = input.aimY;
+  if (player.expressionTimer > 0) {
+    player.expressionTimer -= dt;
+    if (player.expressionTimer <= 0) player.expression = 'normal';
   }
 
-  // Handle Dive & Recovery states
-  if (player.state === 'dive') {
+  player.squash += (1 - player.squash) * Math.min(1, dt * 16);
+
+  // Buffer attack input for responsive aerial spikes
+  if (input.attackJustPressed) {
+    player.attackBuffer = 0.20;
+    player.bufferedAimX = input.moveX !== 0 ? Math.sign(input.moveX) : 0;
+    player.bufferedAimY = input.aimY !== 0 ? Math.sign(input.aimY) : 0;
+  } else if (player.attackBuffer > 0) {
+    if (Math.abs(input.moveX) > 0.25) player.bufferedAimX = Math.sign(input.moveX);
+    if (Math.abs(input.aimY) > 0.25) player.bufferedAimY = Math.sign(input.aimY);
+  }
+
+  if (player.state === 'celebrate') {
+    player.vx *= Math.pow(0.1, dt);
+    if (player.onGround && Math.random() < dt * 3.5) {
+      player.vy = -420;
+      player.onGround = false;
+    }
+  } else if (player.state === 'dive') {
     player.stateTimer -= dt;
-    // Slight friction during hardwood floor slide
-    player.vx *= Math.pow(0.25, dt);
+    player.vx *= Math.pow(0.24, dt);
     player.x += player.vx * dt;
+    player.expression = 'grit';
+    player.expressionTimer = 0.25;
     if (player.stateTimer <= 0) {
       player.state = 'recover';
       player.stateTimer = char.diveRecovery;
@@ -136,14 +171,14 @@ export function updatePlayer(player, input, dt, isServingHold, callbacks) {
       player.state = 'idle';
     }
   } else {
-    // Standard movement
-    const targetVx = input.moveX * char.moveSpeed * (input.speedScale || 1);
-    const accel = player.onGround ? 18 : 10;
+    // Analog-capable horizontal movement
+    const clampedMoveX = Math.max(-1, Math.min(1, input.moveX || 0));
+    const targetVx = clampedMoveX * char.moveSpeed * (input.speedScale || 1);
+    const accel = player.onGround ? 19 : 11;
     const prevVx = player.vx;
     player.vx += (targetVx - player.vx) * Math.min(1, dt * accel);
 
-    // Sneaker squeak / dust on sharp ground reversal
-    if (player.onGround && Math.abs(prevVx) > 220 && Math.sign(targetVx) !== 0 && Math.sign(targetVx) !== Math.sign(prevVx)) {
+    if (player.onGround && Math.abs(prevVx) > 230 && Math.sign(targetVx) !== 0 && Math.sign(targetVx) !== Math.sign(prevVx)) {
       callbacks?.onSkid?.(player.x, WORLD.FLOOR_Y, -Math.sign(targetVx));
     }
 
@@ -151,61 +186,85 @@ export function updatePlayer(player, input, dt, isServingHold, callbacks) {
     if (input.jumpJustPressed && player.onGround) {
       player.vy = -char.jumpVelocity;
       player.onGround = false;
+      player.jumpElapsed = 0;
       player.state = 'jump';
       player.squash = 1.18;
       callbacks?.onJump?.(player);
     }
 
-    // Ground Dive trigger (only during live play, not while holding ball for serve)
-    if (!isServingHold && player.onGround && input.attackJustPressed) {
-      const diveDir = input.moveX !== 0 ? Math.sign(input.moveX) : forward;
+    // Ground Dive trigger
+    if (!isHoldingServe && player.onGround && input.attackJustPressed) {
+      const diveDir = Math.abs(clampedMoveX) > 0.2 ? Math.sign(clampedMoveX) : forward;
       player.state = 'dive';
       player.diveDir = diveDir;
       player.facing = diveDir;
       player.stateTimer = char.diveDuration;
       player.vx = diveDir * char.diveSpeed;
       player.attackBuffer = 0;
+      player.expression = 'grit';
+      player.expressionTimer = 0.45;
       callbacks?.onDive?.(player);
     }
 
-    // Aerial Swing visual state
+    // Aerial Spike swing visual state
     if (!player.onGround && input.attackJustPressed) {
-      player.swingTimer = 0.22;
+      player.swingTimer = 0.23;
       player.state = 'spike';
+      player.isBlocking = false;
+      player.expression = 'fierce';
+      player.expressionTimer = 0.4;
     }
 
     player.x += player.vx * dt;
   }
 
-  // Gravity & vertical motion
+  // Gravity & vertical physics
   if (!player.onGround) {
+    player.jumpElapsed += dt;
     player.vy += WORLD.GRAVITY * dt;
     player.feetY += player.vy * dt;
+
+    // Determine active Block Posture when jumping near the net against opponent possession!
+    const nearNet = Math.abs(player.x - WORLD.NET_X) < WORLD.BLOCK_NET_ZONE;
+    const opponentHasInitiative =
+      !ball.heldBy &&
+      rallyState.touchSide !== player.side &&
+      player.swingTimer <= 0 &&
+      player.attackBuffer <= 0;
+
+    player.isBlocking = nearNet && opponentHasInitiative && player.feetY < WORLD.FLOOR_Y - 32;
+    if (player.isBlocking) {
+      player.state = 'block';
+      player.expression = 'fierce';
+      player.expressionTimer = 0.15;
+    }
+
     if (player.feetY >= WORLD.FLOOR_Y) {
       player.feetY = WORLD.FLOOR_Y;
       player.vy = 0;
       player.onGround = true;
+      player.isBlocking = false;
       player.squash = 0.84;
-      if (player.state === 'jump' || player.state === 'spike') {
+      if (player.state === 'jump' || player.state === 'spike' || player.state === 'block') {
         player.state = Math.abs(player.vx) > 35 ? 'run' : 'idle';
       }
       callbacks?.onLand?.(player);
     }
-  } else if (player.state !== 'dive' && player.state !== 'recover') {
-    player.state = Math.abs(player.vx) > 35 ? 'run' : 'idle';
+  } else {
+    player.isBlocking = false;
+    if (player.state !== 'dive' && player.state !== 'recover' && player.state !== 'celebrate') {
+      player.state = Math.abs(player.vx) > 35 ? 'run' : 'idle';
+    }
   }
 
-  // Clamp court boundaries (service zone when holding serve, full half-court otherwise)
+  // Clamp court boundaries
   const pad = char.radius;
   let minX = isLeft ? WORLD.WALL_LEFT + pad : WORLD.NET_X + WORLD.NET_HALF_WIDTH + pad + 6;
   let maxX = isLeft ? WORLD.NET_X - WORLD.NET_HALF_WIDTH - pad - 6 : WORLD.WALL_RIGHT - pad;
 
-  if (isServingHold) {
-    if (isLeft) {
-      maxX = WORLD.NET_X - 190;
-    } else {
-      minX = WORLD.NET_X + 190;
-    }
+  if (isHoldingServe) {
+    if (isLeft) maxX = WORLD.NET_X - 210;
+    else minX = WORLD.NET_X + 210;
   }
 
   if (player.x < minX) {
@@ -216,14 +275,12 @@ export function updatePlayer(player, input, dt, isServingHold, callbacks) {
     player.vx = 0;
   }
 
-  // Keep default facing toward net unless diving
   if (player.state !== 'dive') {
-    player.facing = Math.abs(player.vx) > 90 ? Math.sign(player.vx) : forward;
+    player.facing = Math.abs(player.vx) > 95 && !player.isBlocking ? Math.sign(player.vx) : forward;
   }
 
-  // Advance run cycle animation
   if (player.onGround && Math.abs(player.vx) > 25) {
-    player.animPhase += (Math.abs(player.vx) / 120) * dt * 3.2;
+    player.animPhase += (Math.abs(player.vx) / 115) * dt * 3.3;
   } else {
     player.animPhase += dt * 2.2;
   }
@@ -232,11 +289,10 @@ export function updatePlayer(player, input, dt, isServingHold, callbacks) {
 /**
  * Handles serve ball attachment, jump-serve toss, or standing serve strike.
  */
-export function handleServeState(server, input, ball, callbacks) {
+export function handleServeState(server, input, ball, rallyState, callbacks) {
   const forward = server.side === 'left' ? 1 : -1;
 
-  if (ball.heldBy === server.side) {
-    // Follow server's hands
+  if (ball.heldBy === server.side && ball.holderId === server.id) {
     ball.x = server.x + forward * 26;
     ball.y = server.feetY - 68 + Math.sin(server.animPhase * 2) * 2.5;
     ball.vx = 0;
@@ -246,37 +302,34 @@ export function handleServeState(server, input, ball, callbacks) {
     if (!server.onGround || input.jumpJustPressed) {
       ball.heldBy = null;
       ball.serveTossed = true;
-      ball.x = server.x + forward * 30;
-      ball.y = server.feetY - 92;
-      ball.vx = forward * 68;
+      ball.x = server.x + forward * 32;
+      ball.y = server.feetY - 94;
+      ball.vx = forward * 72;
       ball.vy = -790;
       ball.angularVel = forward * 4;
       server.contactCooldown = 0.16;
       callbacks?.onServeToss?.(server, ball);
-      return false; // Still waiting for actual strike/contact to start rally
+      return false;
     }
 
-    // Attack pressed on ground -> Crisp Standing Serve!
+    // Attack pressed on ground -> Standing Serve!
     if (input.attackJustPressed) {
       ball.heldBy = null;
       ball.serveTossed = false;
       const pwr = server.char.spikePower;
       const aimY = input.aimY;
 
-      if (aimY < 0) {
-        // High deep float serve
-        ball.vx = forward * (590 * (0.94 + pwr * 0.08));
-        ball.vy = -740;
+      if (aimY < -0.25) {
+        ball.vx = forward * (595 * (0.94 + pwr * 0.08));
+        ball.vy = -735;
         ball.spin = 0.25;
-      } else if (aimY > 0) {
-        // Short tactical serve
-        ball.vx = forward * 475;
-        ball.vy = -575;
-        ball.spin = 0.9 * server.char.controlFactor;
+      } else if (aimY > 0.25) {
+        ball.vx = forward * 480;
+        ball.vy = -570;
+        ball.spin = 0.92 * server.char.controlFactor;
       } else {
-        // Standard fast drive serve
-        ball.vx = forward * (675 * (0.92 + pwr * 0.1));
-        ball.vy = -595;
+        ball.vx = forward * (680 * (0.92 + pwr * 0.1));
+        ball.vy = -590;
         ball.spin = 0.55;
       }
 
@@ -284,11 +337,15 @@ export function handleServeState(server, input, ball, callbacks) {
       ball.powerLevel = 1;
       ball.lastShotType = 'serve';
       ball.lastHitter = server.side;
+      ball.lastHitterId = server.id;
+      rallyState.tossTarget = null;
       server.swingTimer = 0.22;
       server.attackBuffer = 0;
       server.contactCooldown = 0.24;
+      server.expression = 'fierce';
+      server.expressionTimer = 0.35;
       callbacks?.onServeHit?.(server, ball, false);
-      return true; // Rally starts!
+      return true;
     }
   }
 
@@ -296,27 +353,390 @@ export function handleServeState(server, input, ball, callbacks) {
 }
 
 /**
+ * Checks net-front Block interceptions (Shutout / Just Block vs One-Touch Soft Block).
+ */
+export function resolveNetBlock(defenders, ball, rallyState, callbacks) {
+  if (ball.heldBy || !ball.lastHitter) return false;
+
+  for (const defender of defenders) {
+    if (defender.side === ball.lastHitter) continue;
+    if (defender.onGround || defender.contactCooldown > 0) continue;
+    if (Math.abs(defender.x - WORLD.NET_X) >= WORLD.BLOCK_NET_ZONE) continue;
+
+    const isLeft = defender.side === 'left';
+    const forward = isLeft ? 1 : -1; // Direction back into attacker's court!
+
+    // Only block balls heading toward defender's court near the net plane
+    const movingTowardDefender = isLeft ? ball.vx < -95 : ball.vx > 95;
+    if (!movingTowardDefender) continue;
+    if (Math.abs(ball.x - WORLD.NET_X) > 84) continue;
+
+    const scale = (defender.char.bodyScale || 1) * (defender.char.blockReach || 1);
+    const handX = defender.x + forward * 20;
+    const handTopY = defender.feetY - 126 * scale;
+    const handBottomY = defender.feetY - 46;
+
+    // Check horizontal proximity to raised block arms and vertical span
+    if (Math.abs(ball.x - handX) > ball.radius + 26) continue;
+    if (ball.y + ball.radius < handTopY || ball.y - ball.radius > handBottomY) continue;
+
+    defender.contactCooldown = 0.26;
+    defender.isBlocking = true;
+    defender.state = 'block';
+    defender.expression = 'fierce';
+    defender.expressionTimer = 0.45;
+    rallyState.tossTarget = null;
+
+    // Determine SHUTOUT (Just Block) vs ONE-TOUCH deflection!
+    const isFreshJump = defender.jumpElapsed <= 0.36;
+    const solidPalmHit = ball.y >= handTopY + 14;
+    const incomingAttack = ball.powerLevel >= 1 || ['straight', 'sharp', 'feint', 'jump_serve'].includes(ball.lastShotType);
+
+    if (isFreshJump && solidPalmHit && incomingAttack) {
+      // SHUTOUT / ドシャット!! Slams steeply back into attacker's court!
+      ball.x = WORLD.NET_X + forward * (WORLD.NET_HALF_WIDTH + ball.radius + 4);
+      ball.vx = forward * (640 + defender.char.spikePower * 165);
+      ball.vy = 320 + defender.char.spikePower * 95;
+      ball.spin = 1.1;
+      ball.powerLevel = 2;
+      ball.angularVel = forward * 22;
+      ball.lastShotType = 'block_kill';
+      ball.lastHitter = defender.side;
+      ball.lastHitterId = defender.id;
+
+      rallyState.touchSide = null;
+      rallyState.touchCount = 0;
+      rallyState.rallyHits += 1;
+
+      callbacks?.onBlockShutout?.(defender, ball);
+      return true;
+    } else {
+      // ONE-TOUCH / ワンタッチ! Absorbs spike momentum and pops high into own court (0 touches used!)
+      ball.x = WORLD.NET_X - forward * (WORLD.NET_HALF_WIDTH + ball.radius + 4);
+      ball.vx = -forward * (165 + Math.random() * 85);
+      ball.vy = -715;
+      ball.spin = 0.1;
+      ball.powerLevel = 0;
+      ball.angularVel = -forward * 6;
+      ball.lastShotType = 'one_touch';
+      ball.lastHitter = defender.side;
+      ball.lastHitterId = defender.id;
+
+      // Official volleyball rule: block one-touch does NOT consume any of the 3 team touches!
+      rallyState.touchSide = defender.side;
+      rallyState.touchCount = 0;
+
+      callbacks?.onBlockOneTouch?.(defender, ball);
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Computes peak coordinates of the ball's upward arc so we can render the Golden Strike Ring!
+ */
+function computeTossPeak(ball) {
+  if (ball.vy >= -120) return null;
+  const g = WORLD.BALL_GRAVITY + ball.spin * 270;
+  const tPeak = Math.abs(ball.vy) / g;
+  const peakX = Math.max(WORLD.WALL_LEFT + 60, Math.min(WORLD.WALL_RIGHT - 60, ball.x + ball.vx * tPeak * 0.96));
+  const peakY = Math.max(95, ball.y + ball.vy * tPeak + 0.5 * g * tPeak * tPeak);
+  return { x: peakX, y: peakY, timer: tPeak + 0.36 };
+}
+
+/**
+ * Checks and resolves player-ball contact for 2v2 / 1v1, setter tosses, 4-way spikes & diving digs.
+ */
+export function resolveTeamBallContacts(team, ball, rallyState, callbacks) {
+  if (ball.heldBy) return false;
+  if (rallyState.teamContactLock > 0) return false;
+
+  // Sort so an airborne spiker or human attacker gets priority when both teammates are close!
+  const ordered = [...team].sort((a, b) => {
+    const aSpike = !a.onGround && (a.attackBuffer > 0 || a.swingTimer > 0) ? 1 : 0;
+    const bSpike = !b.onGround && (b.attackBuffer > 0 || b.swingTimer > 0) ? 1 : 0;
+    if (aSpike !== bSpike) return bSpike - aSpike;
+    // Prefer the teammate who did NOT make the immediately previous touch!
+    const aDifferent = ball.lastHitterId !== a.id ? 1 : 0;
+    const bDifferent = ball.lastHitterId !== b.id ? 1 : 0;
+    if (aDifferent !== bDifferent) return bDifferent - aDifferent;
+    return (b.isHuman ? 1 : 0) - (a.isHuman ? 1 : 0);
+  });
+
+  for (const player of ordered) {
+    if (resolveSinglePlayerContact(player, team, ball, rallyState, callbacks)) {
+      rallyState.teamContactLock = 0.13;
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveSinglePlayerContact(player, team, ball, rallyState, callbacks) {
+  if (player.contactCooldown > 0) return false;
+  // If this player is strictly in passive block posture while opponent ball crosses, let resolveNetBlock handle it
+  if (player.isBlocking && rallyState.touchSide !== player.side) return false;
+
+  const char = player.char;
+  const isLeft = player.side === 'left';
+  const forward = isLeft ? 1 : -1;
+
+  const isDiving = player.state === 'dive';
+  const isAirborne = !player.onGround;
+  const wantsSpike = isAirborne && (player.attackBuffer > 0 || player.swingTimer > 0);
+
+  let contactX = player.x;
+  let contactY = player.feetY - 58;
+  let reach = char.radius + 14;
+
+  if (isDiving) {
+    contactX = player.x + player.diveDir * 26;
+    contactY = player.feetY - 26;
+    reach = char.radius + 25;
+  } else if (wantsSpike) {
+    contactX = player.x + forward * 14;
+    contactY = player.feetY - 70;
+    reach = char.radius + 26; // Generous sweet-spot reach for satisfying aerial smashes!
+  }
+
+  const dx = ball.x - contactX;
+  const dy = ball.y - contactY;
+  const dist = Math.hypot(dx, dy);
+  const minDist = reach + ball.radius;
+
+  if (dist > minDist) return false;
+
+  if (dist > 0.001) {
+    ball.x = contactX + (dx / dist) * (minDist + 2);
+    ball.y = contactY + (dy / dist) * (minDist + 2);
+  }
+
+  // Slightly longer cooldown on self if 2v2 so partner cleanly takes the next touch
+  player.contactCooldown = team.length > 1 ? 0.28 : 0.20;
+
+  const wasServeToss = ball.serveTossed && ball.lastHitter === null;
+  if (wasServeToss) {
+    ball.serveTossed = false;
+    rallyState.touchSide = player.side;
+    rallyState.touchCount = 1;
+  } else if (rallyState.touchSide === player.side) {
+    rallyState.touchCount += 1;
+  } else {
+    rallyState.touchSide = player.side;
+    rallyState.touchCount = 1;
+    rallyState.rallyHits += 1;
+  }
+
+  if (!wasServeToss && rallyState.touchCount > WORLD.MAX_TOUCHES) {
+    ball.vx *= 0.3;
+    ball.vy = -220;
+    rallyState.tossTarget = null;
+    callbacks?.onFourTouches?.(player, ball);
+    return true;
+  }
+
+  const incomingPower = ball.powerLevel;
+  const partner = team.find((p) => p.id !== player.id) || null;
+
+  // 1) AERIAL SPIKE / JUMP SERVE (4-Way Tactical Aiming!)
+  if (wantsSpike) {
+    const aimX = player.bufferedAimX;
+    const aimY = player.bufferedAimY;
+    const pwr = char.spikePower;
+    const ctrl = char.controlFactor;
+    const distToNet = Math.abs(WORLD.NET_X - ball.x);
+    const heightAboveNet = WORLD.NET_TOP_Y - ball.y;
+    const isComboSpike = !wasServeToss && rallyState.touchCount >= 2 && ball.lastShotType === 'toss';
+    const comboBoost = isComboSpike ? 1.07 : 1.0;
+
+    let shotType = 'straight';
+
+    if (wasServeToss) {
+      shotType = 'jump_serve';
+      ball.vx = forward * (915 * pwr);
+      ball.vy = aimY > 0 ? -185 : aimY < 0 ? -420 : -280;
+      ball.spin = 1.15 * ctrl;
+      ball.powerLevel = 2;
+      ball.angularVel = forward * 20;
+    } else if (aimX === -forward) {
+      // BACKWARD -> FEINT / DROP SHOT (軟打フェイント — beats net blockers!)
+      shotType = 'feint';
+      const targetClearanceX = distToNet + 125 + (1.3 - ctrl) * 42;
+      const flightTime = Math.max(0.46, Math.min(0.78, targetClearanceX / 435));
+      ball.vx = forward * (targetClearanceX / flightTime);
+      const minVyForNet = heightAboveNet > 28 ? -225 : -400 - Math.max(0, -heightAboveNet) * 1.4;
+      ball.vy = Math.min(-215, minVyForNet);
+      ball.spin = 1.38 * ctrl;
+      ball.powerLevel = 0;
+      ball.angularVel = forward * 14;
+    } else if (aimY < 0) {
+      // UPWARD -> HIGH DEEP LOB (ハイロブ — sails over blockers into deep corner!)
+      shotType = 'lob';
+      const targetX = isLeft ? WORLD.WALL_RIGHT - 90 : WORLD.WALL_LEFT + 90;
+      const spanX = Math.abs(targetX - ball.x);
+      ball.vx = forward * Math.min(745, Math.max(470, spanX * 0.88));
+      ball.vy = -805 - (ctrl - 1) * 45;
+      ball.spin = 0.68 * ctrl;
+      ball.powerLevel = 1;
+      ball.angularVel = forward * 12;
+    } else if (aimY > 0) {
+      // DOWNWARD -> SHARP CROSS SLAM (鋭角スパイク)
+      shotType = 'sharp';
+      const baseSpeed = 900 * pwr * comboBoost;
+      if (heightAboveNet > 22 && distToNet < 330) {
+        const steepness = Math.min(550, 215 + heightAboveNet * 2.15 * ctrl);
+        ball.vx = forward * (baseSpeed * 0.93);
+        ball.vy = steepness;
+      } else if (heightAboveNet > 5) {
+        ball.vx = forward * (baseSpeed * 0.96);
+        ball.vy = 115 + heightAboveNet * 0.82;
+      } else {
+        ball.vx = forward * (baseSpeed * 0.88);
+        ball.vy = -270 - Math.max(0, -heightAboveNet) * 1.3;
+      }
+      ball.spin = 1.28 * ctrl;
+      ball.powerLevel = pwr * comboBoost >= 1.1 ? 2 : 1;
+      ball.angularVel = forward * 22;
+    } else {
+      // NEUTRAL OR FORWARD -> STRAIGHT POWER DRIVE (ストレート強打)
+      shotType = 'straight';
+      const driveSpeed = 990 * pwr * comboBoost;
+      ball.vx = forward * driveSpeed;
+      if (heightAboveNet > 30) {
+        ball.vy = Math.min(235, 58 + heightAboveNet * 0.86);
+      } else {
+        ball.vy = -195 - Math.max(0, -heightAboveNet) * 1.55;
+      }
+      ball.spin = 0.88 * ctrl;
+      ball.powerLevel = pwr * comboBoost >= 1.1 ? 2 : 1;
+      ball.angularVel = forward * 19;
+    }
+
+    ball.lastShotType = shotType;
+    ball.lastHitter = player.side;
+    ball.lastHitterId = player.id;
+    rallyState.tossTarget = null;
+    player.attackBuffer = 0;
+    player.swingTimer = 0.20;
+    player.state = 'spike';
+    player.expression = 'fierce';
+    player.expressionTimer = 0.48;
+    rallyState.rallyHits += wasServeToss ? 1 : 0;
+
+    callbacks?.onSpike?.(player, ball, shotType, isComboSpike);
+    return true;
+  }
+
+  // 2) DIVING DIG (ダイビングレシーブ)
+  if (isDiving) {
+    const isLastTouch = rallyState.touchCount >= WORLD.MAX_TOUCHES;
+    if (isLastTouch) {
+      ball.vx = forward * 475;
+      ball.vy = -855;
+      rallyState.tossTarget = null;
+    } else {
+      // Pop high toward partner setter or center-front court!
+      const setterX = partner
+        ? (isLeft ? Math.max(260, Math.min(WORLD.NET_X - 135, partner.x + 35)) : Math.min(WORLD.WIDTH - 260, Math.max(WORLD.NET_X + 135, partner.x - 35)))
+        : (isLeft ? WORLD.NET_X - 185 : WORLD.NET_X + 185);
+      ball.vx = Math.max(-360, Math.min(360, (setterX - ball.x) * 1.12));
+      ball.vy = -875;
+      if (rallyState.touchCount === 2) {
+        rallyState.tossTarget = { ...computeTossPeak(ball), side: player.side };
+      } else {
+        rallyState.tossTarget = null;
+      }
+    }
+    ball.spin = 0.12;
+    ball.powerLevel = 0;
+    ball.angularVel = forward * 6;
+    ball.lastShotType = 'dig';
+    ball.lastHitter = player.side;
+    ball.lastHitterId = player.id;
+
+    callbacks?.onDig?.(player, ball, incomingPower);
+    return true;
+  }
+
+  // 3) STANDARD RECEIVE (1st Touch) / PINPOINT SETTER TOSS (2nd Touch) / 3RD-TOUCH CLEAR
+  if (incomingPower >= 2 && rallyState.touchCount === 1) {
+    player.vx -= forward * 250;
+    player.expression = 'grit';
+    player.expressionTimer = 0.35;
+    callbacks?.onHeavyReceive?.(player, ball);
+  }
+
+  const isThirdTouch = rallyState.touchCount >= WORLD.MAX_TOUCHES || wasServeToss;
+  if (isThirdTouch) {
+    ball.vx = forward * (455 + char.spikePower * 70);
+    ball.vy = -780;
+    ball.lastShotType = 'clear';
+    rallyState.tossTarget = null;
+  } else if (rallyState.touchCount === 2) {
+    // 2ND TOUCH: PINPOINT SETTER TOSS toward the net attack zone for the spiker!
+    const idealAttackX = isLeft ? WORLD.NET_X - 135 : WORLD.NET_X + 135;
+    let targetX = idealAttackX;
+    if (partner) {
+      // Blend toward partner's forward approach so the spiker can run & leap naturally into it!
+      const partnerApproachX = isLeft
+        ? Math.max(250, Math.min(WORLD.NET_X - 95, partner.x + 85))
+        : Math.min(WORLD.WIDTH - 250, Math.max(WORLD.NET_X + 95, partner.x - 85));
+      targetX = idealAttackX * 0.62 + partnerApproachX * 0.38;
+    }
+    ball.vx = Math.max(-380, Math.min(380, (targetX - ball.x) * 1.24));
+    ball.vy = -835; // High, inviting arc with plenty of time to jump & smash!
+    ball.lastShotType = 'toss';
+    const peak = computeTossPeak(ball);
+    rallyState.tossTarget = peak ? { ...peak, side: player.side } : null;
+  } else {
+    // 1ST TOUCH: High Receive toward the setter zone (front-center of own court)
+    const setterZoneX = isLeft ? WORLD.NET_X - 210 : WORLD.NET_X + 210;
+    ball.vx = Math.max(-360, Math.min(360, (setterZoneX - ball.x) * 1.15));
+    ball.vy = -805;
+    ball.lastShotType = 'receive';
+    rallyState.tossTarget = null;
+  }
+
+  ball.spin = 0.08;
+  ball.powerLevel = 0;
+  ball.angularVel = forward * 5;
+  ball.lastHitter = player.side;
+  ball.lastHitterId = player.id;
+
+  callbacks?.onReceive?.(player, ball, rallyState.touchCount, partner);
+  return true;
+}
+
+/**
  * Updates ball movement, spin Magnus curve, walls, net tape & post collision.
  */
-export function updateBallPhysics(ball, dt, netState, callbacks) {
+export function updateBallPhysics(ball, dt, netState, rallyState, callbacks) {
+  if (rallyState.teamContactLock > 0) {
+    rallyState.teamContactLock = Math.max(0, rallyState.teamContactLock - dt);
+  }
+  if (rallyState.tossTarget) {
+    rallyState.tossTarget.timer -= dt;
+    if (rallyState.tossTarget.timer <= 0 || ball.heldBy) {
+      rallyState.tossTarget = null;
+    }
+  }
+
   if (ball.heldBy) return null;
 
-  // Store afterimage trail
   ball.trail.push({ x: ball.x, y: ball.y, power: ball.powerLevel });
-  const maxTrail = ball.powerLevel >= 2 ? 14 : ball.powerLevel === 1 ? 10 : 5;
+  const maxTrail = ball.powerLevel >= 2 ? 15 : ball.powerLevel === 1 ? 10 : 5;
   while (ball.trail.length > maxTrail) {
     ball.trail.shift();
   }
 
-  // Gravity + Topspin downward curve (Magnus effect)
   const spinGravityBoost = ball.spin * 270;
   ball.vy += (WORLD.BALL_GRAVITY + spinGravityBoost) * dt;
 
-  // Subtle air drag on blisteringly fast shots so rallies stay playable
   const speed = Math.hypot(ball.vx, ball.vy);
-  if (speed > 850) {
-    const drag = Math.pow(0.68, dt);
-    ball.vx *= drag;
+  if (speed > 860) {
+    ball.vx *= Math.pow(0.68, dt);
   } else {
     ball.vx *= Math.pow(0.96, dt);
   }
@@ -325,7 +745,7 @@ export function updateBallPhysics(ball, dt, netState, callbacks) {
   ball.y += ball.vy * dt;
   ball.angle += ball.angularVel * dt;
 
-  // Side Arena Walls (keep ball inside court perimeter)
+  // Side Arena Walls
   if (ball.x - ball.radius < WORLD.WALL_LEFT) {
     ball.x = WORLD.WALL_LEFT + ball.radius;
     ball.vx = Math.abs(ball.vx) * 0.76;
@@ -338,9 +758,9 @@ export function updateBallPhysics(ball, dt, netState, callbacks) {
     callbacks?.onWallBounce?.(ball);
   }
 
-  // Ceiling rafters bounce (very high lobs)
-  if (ball.y - ball.radius < 28) {
-    ball.y = 28 + ball.radius;
+  // Ceiling rafters
+  if (ball.y - ball.radius < 26) {
+    ball.y = 26 + ball.radius;
     ball.vy = Math.abs(ball.vy) * 0.65;
   }
 
@@ -351,7 +771,6 @@ export function updateBallPhysics(ball, dt, netState, callbacks) {
   const distTape = Math.hypot(dxTape, dyTape);
 
   if (distTape < ball.radius + tapeRadius && ball.y <= WORLD.NET_TOP_Y + 12) {
-    // Top tape collision! Enables realistic dramatic "NET IN (ネットイン)"!
     const nx = distTape > 0.001 ? dxTape / distTape : (ball.vx >= 0 ? -1 : 1);
     const ny = distTape > 0.001 ? dyTape / distTape : -1;
     const overlap = ball.radius + tapeRadius - distTape;
@@ -360,16 +779,14 @@ export function updateBallPhysics(ball, dt, netState, callbacks) {
 
     const dot = ball.vx * nx + ball.vy * ny;
     if (dot < 0) {
-      // Soft tape damping creates authentic net-cord suspense!
       ball.vx = (ball.vx - 1.58 * dot * nx) * 0.68;
       ball.vy = (ball.vy - 1.58 * dot * ny) * 0.68 - 35;
       ball.powerLevel = 0;
       ball.spin *= 0.4;
-      netState.bendVel += (dxTape >= 0 ? -1 : 1) * 180;
+      netState.bendVel += (dxTape >= 0 ? -1 : 1) * 185;
       callbacks?.onNetHit?.(ball, true);
     }
   } else if (ball.y > WORLD.NET_TOP_Y && Math.abs(ball.x - WORLD.NET_X) < ball.radius + WORLD.NET_HALF_WIDTH) {
-    // Vertical net mesh collision — dampened bounce back
     const fromLeft = ball.x < WORLD.NET_X;
     ball.x = fromLeft
       ? WORLD.NET_X - WORLD.NET_HALF_WIDTH - ball.radius
@@ -386,225 +803,9 @@ export function updateBallPhysics(ball, dt, netState, callbacks) {
   // Hardwood Floor Touchdown -> Point Scored!
   if (ball.y + ball.radius >= WORLD.FLOOR_Y) {
     ball.y = WORLD.FLOOR_Y - ball.radius;
-    const landedSide = ball.x < WORLD.NET_X ? 'left' : 'right';
-    return landedSide;
+    rallyState.tossTarget = null;
+    return ball.x < WORLD.NET_X ? 'left' : 'right';
   }
 
   return null;
-}
-
-/**
- * Checks and resolves player-ball contact, including 4-way aerial spike aiming & diving digs.
- */
-export function resolvePlayerBallContact(player, ball, rallyState, callbacks) {
-  if (ball.heldBy || player.contactCooldown > 0) return false;
-
-  const char = player.char;
-  const isLeft = player.side === 'left';
-  const forward = isLeft ? 1 : -1;
-
-  // Determine contact center & effective reach based on player posture
-  const isDiving = player.state === 'dive';
-  const isAirborne = !player.onGround;
-  const wantsSpike = isAirborne && (player.attackBuffer > 0 || player.swingTimer > 0);
-
-  let contactX = player.x;
-  let contactY = player.feetY - 58;
-  let reach = char.radius + 13;
-
-  if (isDiving) {
-    contactX = player.x + player.diveDir * 24;
-    contactY = player.feetY - 26;
-    reach = char.radius + 23;
-  } else if (wantsSpike) {
-    contactX = player.x + forward * 12;
-    contactY = player.feetY - 68;
-    reach = char.radius + 20;
-  }
-
-  const dx = ball.x - contactX;
-  const dy = ball.y - contactY;
-  const dist = Math.hypot(dx, dy);
-  const minDist = reach + ball.radius;
-
-  if (dist > minDist) return false;
-
-  // Separate ball cleanly outside contact sphere
-  if (dist > 0.001) {
-    ball.x = contactX + (dx / dist) * (minDist + 2);
-    ball.y = contactY + (dy / dist) * (minDist + 2);
-  }
-
-  player.contactCooldown = 0.20;
-
-  // Update side touch count
-  const wasServeToss = ball.serveTossed && ball.lastHitter === null;
-  if (wasServeToss) {
-    ball.serveTossed = false;
-    rallyState.touchSide = player.side;
-    rallyState.touchCount = 1; // Jump serve counts as outgoing strike
-  } else if (rallyState.touchSide === player.side) {
-    rallyState.touchCount += 1;
-  } else {
-    rallyState.touchSide = player.side;
-    rallyState.touchCount = 1;
-    rallyState.rallyHits += 1;
-  }
-
-  // Check 4-touch violation (more than MAX_TOUCHES on one side, except on initial jump serve strike)
-  if (!wasServeToss && rallyState.touchCount > WORLD.MAX_TOUCHES) {
-    ball.vx *= 0.3;
-    ball.vy = -220;
-    callbacks?.onFourTouches?.(player, ball);
-    return true;
-  }
-
-  const incomingPower = ball.powerLevel;
-
-  // 1) AERIAL SPIKE / JUMP SERVE (4-Way Tactical Aiming!)
-  if (wantsSpike) {
-    const aimX = player.bufferedAimX;
-    const aimY = player.bufferedAimY;
-    const pwr = char.spikePower;
-    const ctrl = char.controlFactor;
-    const distToNet = Math.abs(WORLD.NET_X - ball.x);
-    const heightAboveNet = WORLD.NET_TOP_Y - ball.y; // positive = ball is above net tape
-
-    let shotType = 'straight';
-
-    if (wasServeToss) {
-      // Jump Serve!
-      shotType = 'jump_serve';
-      ball.vx = forward * (910 * pwr);
-      ball.vy = aimY > 0 ? -190 : aimY < 0 ? -420 : -285;
-      ball.spin = 1.15 * ctrl;
-      ball.powerLevel = pwr >= 1.15 ? 2 : 2;
-      ball.angularVel = forward * 20;
-    } else if (aimX === -forward) {
-      // BACKWARD INPUT -> FEINT / DROP SHOT (軟打フェイント)
-      shotType = 'feint';
-      // Aim softly to clear net tape and drop right behind net
-      const targetClearanceX = distToNet + 115 + (1.3 - ctrl) * 45;
-      const flightTime = Math.max(0.46, Math.min(0.78, targetClearanceX / 430));
-      ball.vx = forward * (targetClearanceX / flightTime);
-      // Ensure arc clears the net top cleanly
-      const minVyForNet = heightAboveNet > 25 ? -210 : -390 - Math.max(0, -heightAboveNet) * 1.4;
-      ball.vy = Math.min(-200, minVyForNet);
-      ball.spin = 1.35 * ctrl;
-      ball.powerLevel = 0;
-      ball.angularVel = forward * 14;
-    } else if (aimY < 0) {
-      // UPWARD INPUT -> HIGH DEEP LOB (ハイロブ)
-      shotType = 'lob';
-      const targetX = isLeft ? WORLD.WALL_RIGHT - 95 : WORLD.WALL_LEFT + 95;
-      const spanX = Math.abs(targetX - ball.x);
-      ball.vx = forward * Math.min(730, Math.max(460, spanX * 0.86));
-      ball.vy = -790 - (ctrl - 1) * 45;
-      ball.spin = 0.65 * ctrl;
-      ball.powerLevel = 1;
-      ball.angularVel = forward * 12;
-    } else if (aimY > 0) {
-      // DOWNWARD INPUT -> SHARP CROSS / SLAM (鋭角スパイク)
-      shotType = 'sharp';
-      const baseSpeed = 890 * pwr;
-      if (heightAboveNet > 24 && distToNet < 310) {
-        // High above net & close: devastating steep slam!
-        const steepness = Math.min(540, 210 + heightAboveNet * 2.1 * ctrl);
-        ball.vx = forward * (baseSpeed * 0.92);
-        ball.vy = steepness;
-      } else if (heightAboveNet > 5) {
-        // Medium distance sharp drive skimming the tape
-        ball.vx = forward * (baseSpeed * 0.96);
-        ball.vy = 115 + heightAboveNet * 0.8;
-      } else {
-        // Below net tape: whip topspin drive aimed tightly over net cord
-        ball.vx = forward * (baseSpeed * 0.88);
-        ball.vy = -270 - Math.max(0, -heightAboveNet) * 1.3;
-      }
-      ball.spin = 1.25 * ctrl;
-      ball.powerLevel = pwr >= 1.12 ? 2 : 1;
-      ball.angularVel = forward * 22;
-    } else {
-      // NEUTRAL OR FORWARD INPUT -> STRAIGHT POWER DRIVE (ストレート強打)
-      shotType = 'straight';
-      const driveSpeed = 985 * pwr;
-      ball.vx = forward * driveSpeed;
-      if (heightAboveNet > 32) {
-        ball.vy = Math.min(230, 55 + heightAboveNet * 0.85);
-      } else {
-        // Give enough lift from backcourt to clear the net cleanly
-        ball.vy = -195 - Math.max(0, -heightAboveNet) * 1.55;
-      }
-      ball.spin = 0.85 * ctrl;
-      ball.powerLevel = pwr >= 1.12 ? 2 : 1;
-      ball.angularVel = forward * 19;
-    }
-
-    ball.lastShotType = shotType;
-    ball.lastHitter = player.side;
-    player.attackBuffer = 0;
-    player.swingTimer = 0.18;
-    player.state = 'spike';
-    rallyState.rallyHits += wasServeToss ? 1 : 0;
-
-    callbacks?.onSpike?.(player, ball, shotType, wasServeToss);
-    return true;
-  }
-
-  // 2) DIVING DIG (ダイビングレシーブ / 死守)
-  if (isDiving) {
-    const isLastTouch = rallyState.touchCount >= WORLD.MAX_TOUCHES;
-    if (isLastTouch) {
-      // Heroic 3rd-touch diving clear over the net!
-      ball.vx = forward * 470;
-      ball.vy = -850;
-    } else {
-      // Pop high toward own attack line so player can get up and smash!
-      const idealSetX = isLeft ? WORLD.NET_X - 185 : WORLD.NET_X + 185;
-      ball.vx = Math.max(-340, Math.min(340, (idealSetX - ball.x) * 1.15));
-      ball.vy = -860;
-    }
-    ball.spin = 0.15;
-    ball.powerLevel = 0;
-    ball.angularVel = forward * 6;
-    ball.lastShotType = 'dig';
-    ball.lastHitter = player.side;
-
-    callbacks?.onDig?.(player, ball, incomingPower);
-    return true;
-  }
-
-  // 3) STANDARD RECEIVE / SELF-TOSS / 3RD-TOUCH CLEAR
-  // Heavy power spike knockback on standing receive!
-  if (incomingPower >= 2 && rallyState.touchCount === 1) {
-    player.vx -= forward * 260;
-    callbacks?.onHeavyReceive?.(player, ball);
-  }
-
-  const isThirdTouch = rallyState.touchCount >= WORLD.MAX_TOUCHES || wasServeToss;
-  if (isThirdTouch) {
-    // Clean high return over the net
-    ball.vx = forward * (450 + char.spikePower * 70);
-    ball.vy = -775;
-    ball.lastShotType = 'clear';
-  } else {
-    // 1st or 2nd touch: Responsive set/toss toward own attack zone (steerable with left/right movement!)
-    const baseTargetX = isLeft ? WORLD.NET_X - 150 : WORLD.NET_X + 150;
-    const steerOffset = (player.vx / char.moveSpeed) * 115;
-    const targetX = Math.max(
-      isLeft ? WORLD.WALL_LEFT + 90 : WORLD.NET_X + 80,
-      Math.min(isLeft ? WORLD.NET_X - 80 : WORLD.WALL_RIGHT - 90, baseTargetX + steerOffset)
-    );
-    ball.vx = (targetX - ball.x) * 1.25;
-    ball.vy = rallyState.touchCount === 2 ? -805 : -775;
-    ball.lastShotType = rallyState.touchCount === 2 ? 'toss' : 'receive';
-  }
-
-  ball.spin = 0.1;
-  ball.powerLevel = 0;
-  ball.angularVel = forward * 5;
-  ball.lastHitter = player.side;
-
-  callbacks?.onReceive?.(player, ball, rallyState.touchCount);
-  return true;
 }

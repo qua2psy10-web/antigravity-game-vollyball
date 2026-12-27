@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>IGNITE VOLLEY - 熱血アリーナ2Dバレーボール</title>
-  <meta name="description" content="ブラウザで遊べる本格・熱血アリーナ2Dバレーボールゲーム。4タイプの選手選択、4種のスマッシュ打ち分けとダイビングレシーブによる硬派な読み合い。CPU対戦・ローカル2人対戦・スマホタッチ操作対応。" />
+  <title>IGNITE VOLLEY - 熱血アリーナ 2対2コンビバレーボール</title>
+  <meta name="description" content="ブラウザで遊べる本格・熱血アリーナ2Dバレーボールゲーム。相棒との2対2トス連携、鉄壁ブロック、4種のスマッシュ打ち分け、熱血BGM＆実況演出。PCキーボード・iPhone横画面仮想スティック対応。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23f8fafc' stroke='%230f172a' stroke-width='4'/%3E%3Cpath d='M8 22 Q32 10 56 24' fill='none' stroke='%23f59e0b' stroke-width='8'/%3E%3Cpath d='M10 44 Q32 54 54 40' fill='none' stroke='%231d4ed8' stroke-width='8'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./css/style.css" />
 </head>
@@ -16,18 +16,21 @@
     <header class="top-bar">
       <div class="brand-group">
         <h1 class="brand-title">IGNITE <span class="brand-accent">VOLLEY</span></h1>
-        <span class="brand-subtitle">熱血アリーナ 2D TACTICAL VOLLEYBALL</span>
+        <span class="brand-subtitle">熱血アリーナ 2v2 COMBO &amp; IRON BLOCK</span>
       </div>
 
       <nav class="top-actions" aria-label="ゲーム操作メニュー">
-        <button type="button" id="btn-guide" class="btn btn-subtle" aria-label="操作と打ち分けガイドを開く">
-          戦術・操作ガイド
+        <button type="button" id="btn-guide" class="btn btn-subtle" aria-label="戦術・操作ガイドを開く">
+          ガイド
         </button>
-        <button type="button" id="btn-touch-toggle" class="btn btn-subtle" aria-label="画面タッチコントローラーの表示切替">
+        <button type="button" id="btn-touch-toggle" class="btn btn-subtle" aria-label="タッチスティックの表示切替">
           タッチ操作
         </button>
+        <button type="button" id="btn-bgm-toggle" class="btn btn-subtle is-active" aria-label="BGMのオン・オフ切替">
+          BGM ON
+        </button>
         <button type="button" id="btn-sound-toggle" class="btn btn-subtle is-active" aria-label="効果音のオン・オフ切替">
-          音 ON
+          効果音 ON
         </button>
         <button type="button" id="btn-pause-menu" class="btn" aria-label="ポーズまたは試合設定を開く">
           試合設定
@@ -44,10 +47,10 @@
         <div class="hud-team hud-team-1p">
           <div class="hud-team-meta">
             <div class="hud-tag-row">
-              <span class="hud-side-badge" id="hud-1p-badge">1P</span>
+              <span class="hud-side-badge" id="hud-1p-badge">1P TEAM</span>
               <span class="hud-serve-dot" id="hud-1p-serve" title="サーブ権"></span>
             </div>
-            <span class="hud-char-name" id="hud-1p-name">翔 (ショウ)</span>
+            <span class="hud-char-name" id="hud-1p-name">翔 ＆ 巧</span>
           </div>
           <span class="hud-score" id="hud-1p-score">0</span>
         </div>
@@ -61,9 +64,9 @@
           <div class="hud-team-meta">
             <div class="hud-tag-row">
               <span class="hud-serve-dot" id="hud-2p-serve" title="サーブ権"></span>
-              <span class="hud-side-badge" id="hud-2p-badge">CPU</span>
+              <span class="hud-side-badge" id="hud-2p-badge">CPU (中級)</span>
             </div>
-            <span class="hud-char-name" id="hud-2p-name">疾風 (ハヤテ)</span>
+            <span class="hud-char-name" id="hud-2p-name">疾風 ＆ 巌</span>
           </div>
           <span class="hud-score" id="hud-2p-score">0</span>
         </div>
@@ -74,19 +77,21 @@
         <div class="setup-card">
           <div class="setup-header">
             <div>
-              <p class="setup-kicker">ARENA MATCH SETUP</p>
-              <h2 class="setup-title">選手＆ルール選択</h2>
+              <p class="setup-kicker">ARENA CHAMPIONSHIP SETUP</p>
+              <h2 class="setup-title">チーム編成＆ルール選択</h2>
             </div>
-            <p class="setup-desc">ゲージ技なし。4種のスマッシュ打ち分けとダイビングで勝負する硬派2Dバレー！</p>
+            <p class="setup-desc">相棒のトスから決める2対2コンビ攻撃と、ネット際を制圧する鉄壁ブロックの熱い読み合い！</p>
           </div>
 
           <!-- Match Options Row -->
           <div class="config-grid">
             <div class="config-block">
-              <span class="config-label">対戦モード</span>
-              <div class="segmented-group" id="opt-mode">
-                <button type="button" class="seg-btn is-selected" data-mode="cpu" id="mode-btn-cpu">1P vs CPU</button>
-                <button type="button" class="seg-btn" data-mode="2p" id="mode-btn-2p">1P vs 2P (2人対戦)</button>
+              <span class="config-label">形式 ＆ 対戦モード</span>
+              <div class="segmented-group">
+                <button type="button" class="seg-btn is-selected" data-teamsize="2" id="team-btn-2v2">2対2 コンビ</button>
+                <button type="button" class="seg-btn" data-teamsize="1" id="team-btn-1v1">1対1</button>
+                <button type="button" class="seg-btn is-selected" data-mode="cpu" id="mode-btn-cpu">vs CPU</button>
+                <button type="button" class="seg-btn" data-mode="2p" id="mode-btn-2p">vs 2P</button>
               </div>
             </div>
 
@@ -101,7 +106,7 @@
             </div>
 
             <div class="config-block">
-              <span class="config-label">マッチポイント (デュース: 2点差決着)</span>
+              <span class="config-label">マッチポイント (デュース: 2点差)</span>
               <div class="segmented-group" id="opt-points">
                 <button type="button" class="seg-btn" data-pts="5" id="pts-btn-5">5点</button>
                 <button type="button" class="seg-btn is-selected" data-pts="10" id="pts-btn-10">10点</button>
@@ -115,7 +120,10 @@
           <div class="roster-columns">
             <div class="roster-panel">
               <div class="roster-panel-header">
-                <span class="roster-side-title"><span class="dot-1p"></span> 1P (左コート)</span>
+                <span class="roster-side-title"><span class="dot-1p"></span> 1P 操作エース (左コート)</span>
+                <button type="button" class="partner-cycle-btn" id="btn-partner-1p" title="クリックで相棒キャラを切り替え">
+                  相棒: 巧 ↻
+                </button>
               </div>
               <div class="char-grid" id="roster-1p"></div>
               <p class="char-detail-summary" id="summary-1p"></p>
@@ -123,7 +131,10 @@
 
             <div class="roster-panel">
               <div class="roster-panel-header">
-                <span class="roster-side-title"><span class="dot-2p"></span> <span id="roster-2p-label">CPU (右コート)</span></span>
+                <span class="roster-side-title"><span class="dot-2p"></span> <span id="roster-2p-label">CPU エース (右コート)</span></span>
+                <button type="button" class="partner-cycle-btn" id="btn-partner-2p" title="クリックで相手側の相棒キャラを切り替え">
+                  相棒: 巌 ↻
+                </button>
               </div>
               <div class="char-grid" id="roster-2p"></div>
               <p class="char-detail-summary" id="summary-2p"></p>
@@ -132,9 +143,9 @@
 
           <div class="setup-footer">
             <div class="quick-controls-hint" id="setup-controls-hint">
-              <span><kbd class="kbd-chip">A/D</kbd><kbd class="kbd-chip">←/→</kbd>移動</span>
-              <span><kbd class="kbd-chip">W</kbd><kbd class="kbd-chip">↑</kbd>ジャンプ</span>
-              <span><kbd class="kbd-chip">Space</kbd><kbd class="kbd-chip">F</kbd><kbd class="kbd-chip">Enter</kbd>空中で強打＋方向打ち分け / 地上でダイブ</span>
+              <span><kbd class="kbd-chip">移動</kbd>A/D・←/→・左スティック</span>
+              <span><kbd class="kbd-chip">跳/ブロック</kbd>W・↑・青ボタン</span>
+              <span><kbd class="kbd-chip">強打/ダイブ</kbd>Space・F・赤ボタン</span>
             </div>
             <button type="button" id="btn-start-match" class="btn btn-primary">
               試合開始 (KICK OFF!)
@@ -143,49 +154,42 @@
         </div>
       </section>
 
-      <!-- Tactical Controls & 4-Way Spike Guide Overlay -->
+      <!-- Tactical Controls & 2v2 / Block / 4-Way Spike Guide Overlay -->
       <section id="guide-overlay" class="overlay-screen is-hidden" aria-label="戦術・操作ガイド">
         <div class="guide-card">
           <div class="setup-header">
             <div>
-              <p class="setup-kicker">TACTICAL VOLLEYBALL MANUAL</p>
-              <h2 class="setup-title">打ち分け＆操作ガイド</h2>
+              <p class="setup-kicker">2v2 COMBO &amp; BLOCK MANUAL</p>
+              <h2 class="setup-title">チーム連携・ブロック・打ち分けガイド</h2>
             </div>
             <button type="button" id="btn-close-guide" class="btn">閉じる</button>
           </div>
 
           <div class="shot-guide-grid">
             <div class="shot-item">
-              <span class="shot-item-title">1. ストレート強打 (方向なし / 前＋強打)</span>
-              <p class="shot-item-desc">相手コート奥へ高速で突き刺す基本にして最強のスパイク。打点が高いほど鋭く伸びる。</p>
+              <span class="shot-item-title">★ 2対2 トス連携＆スパイクマーカー</span>
+              <p class="shot-item-desc">レシーブすると相棒がネット前へ走り込み絶妙なトスを上げます！空中に表示される金色の「SPIKE!」リングめがけて跳び、強打を叩き込もう！</p>
             </div>
             <div class="shot-item">
-              <span class="shot-item-title">2. 鋭角スパイク (空中で 下＋強打)</span>
-              <p class="shot-item-desc">ネット際で真下近くへ叩きつける速攻決定打！後衛から撃つとネットに掛かりやすいので注意。</p>
+              <span class="shot-item-title">★ 鉄壁ブロック (ドシャット＆ワンタッチ)</span>
+              <p class="shot-item-desc">相手が打つ瞬間にネット際でジャンプするとブロック壁を展開！ジャストなら相手コートへ叩き落とす「ドシャット」、掠めても「ワンタッチ」で勢いを殺せます。</p>
             </div>
             <div class="shot-item">
-              <span class="shot-item-title">3. 軟打フェイント (空中で 後＋強打)</span>
-              <p class="shot-item-desc">勢いを殺してネット直後にポトリと落とす技ありショット。深めに守る相手の裏を突ける！</p>
+              <span class="shot-item-title">1. ストレート強打 / 2. 鋭角スパイク</span>
+              <p class="shot-item-desc">【前／ニュートラル＋強打】で奥へ高速ストレート。【下＋強打】でネット際へ鋭角に叩きつける速攻決定打！</p>
             </div>
             <div class="shot-item">
-              <span class="shot-item-title">4. ハイロブ (空中で 上＋強打)</span>
-              <p class="shot-item-desc">前進してきた相手の頭上を越えてコート最奥ライン際を狙う高いループショット。</p>
-            </div>
-            <div class="shot-item">
-              <span class="shot-item-title">ダイビング＆3タッチルール</span>
-              <p class="shot-item-desc">ボールに触れるだけで自動レシーブ／トス（自陣3回まで）。地上で強打ボタンを押すと床を滑るダイビングレシーブ！</p>
-            </div>
-            <div class="shot-item">
-              <span class="shot-item-title">通常サーブ＆ジャンプサーブ</span>
-              <p class="shot-item-desc">サーブ時にそのまま強打で安定サーブ。先にジャンプでトスを上げて空中で強打すると渾身のジャンプサーブ！</p>
+              <span class="shot-item-title">3. ハイロブ / 4. 軟打フェイント (対ブロック!)</span>
+              <p class="shot-item-desc">相手ブロッカーが跳んだら【上＋強打】のハイロブで頭上を抜くか、【後＋強打】のフェイントでブロックの後ろへ落とす駆け引きが有効！</p>
             </div>
           </div>
 
           <div class="shot-item">
-            <span class="shot-item-title">キーボード操作一覧</span>
+            <span class="shot-item-title">iPhone横画面スティック ＆ PCキーボード操作</span>
             <p class="shot-item-desc">
-              <strong>【1P vs CPU】</strong> 移動: A/D または ←/→ ｜ ジャンプ: W または ↑ ｜ 打ち分け上下: W/S または ↑/↓ ｜ 強打・ダイブ: Space / F / J / Z / Enter<br />
-              <strong>【1P vs 2P ローカル対戦】</strong> 1P(左): 移動 A/D・ジャンプ W・下狙い S・強打/ダイブ F または Space ｜ 2P(右): 移動 ←/→・ジャンプ ↑・下狙い ↓・強打/ダイブ Enter または /
+              <strong>【iPhone / スマホ】</strong> 左下の仮想スティックを倒して移動＆空中での4方向打ち分け。右下の青い丸ボタンで「ジャンプ／ネット際ブロック」、赤い大ボタンで「サーブ／空中スパイク／地上ダイブ」（青→赤への親指スライド入力も対応！）。<br />
+              <strong>【PC 1P vs CPU】</strong> 移動: A/D または ←/→ ｜ ジャンプ・ブロック: W または ↑ ｜ 打ち分け上下: W/S または ↑/↓ ｜ 強打・ダイブ: Space / F / J / Z / Enter<br />
+              <strong>【PC 1P vs 2P】</strong> 1P(左): A/D・W・S・F/Space ｜ 2P(右): ←/→・↑・↓・Enter
             </p>
           </div>
         </div>
@@ -199,7 +203,7 @@
           <div class="dialog-actions">
             <button type="button" id="btn-resume" class="btn btn-primary">試合再開</button>
             <button type="button" id="btn-restart-quick" class="btn">最初からやり直す</button>
-            <button type="button" id="btn-back-setup" class="btn btn-subtle">選手・ルール変更へ</button>
+            <button type="button" id="btn-back-setup" class="btn btn-subtle">チーム編成・ルール変更へ</button>
           </div>
         </div>
       </section>
@@ -208,45 +212,43 @@
       <section id="result-overlay" class="overlay-screen is-hidden" aria-label="試合結果">
         <div class="dialog-card">
           <p class="setup-kicker" id="result-kicker">GAME SET!</p>
-          <h2 class="result-winner-banner" id="result-winner-text">1P WIN!!</h2>
+          <h2 class="result-winner-banner" id="result-winner-text">1P TEAM WIN!!</h2>
           <div class="result-scoreline" id="result-score-text">10 - 7</div>
           <div class="result-stats-row">
             <span id="result-stat-rally">最長ラリー: 0回</span>
             <span id="result-stat-spikes">強打決定: 0本</span>
+            <span id="result-stat-blocks">ブロック決定: 0本</span>
           </div>
           <div class="dialog-actions">
             <button type="button" id="btn-rematch" class="btn btn-primary">もう一戦！(REMATCH)</button>
-            <button type="button" id="btn-result-setup" class="btn">選手・設定変更</button>
+            <button type="button" id="btn-result-setup" class="btn">編成・設定変更</button>
           </div>
         </div>
       </section>
     </main>
 
-    <!-- Mobile / Tablet Virtual Arcade Touch Pad -->
+    <!-- iPhone-Optimized Virtual Analog Stick + Ergonomic Twin Arcade Buttons -->
     <section id="touch-dock" class="touch-dock" aria-label="タッチコントローラー">
-      <div class="touch-dpad" id="touch-dpad">
-        <button type="button" class="touch-btn touch-btn-lr" data-touch="left" id="touch-left">
-          ◀<span class="touch-btn-sub">左 / 軟打</span>
-        </button>
-        <div class="touch-dpad-mid">
-          <button type="button" class="touch-btn touch-btn-ud" data-touch="up" id="touch-up">
-            ▲<span class="touch-btn-sub">ロブ</span>
-          </button>
-          <button type="button" class="touch-btn touch-btn-ud" data-touch="down" id="touch-down">
-            ▼<span class="touch-btn-sub">鋭角</span>
-          </button>
+      <!-- Left Thumb: Generous Virtual Analog Stick Zone -->
+      <div class="joystick-zone" id="joystick-zone" aria-label="移動・コース狙いスティック">
+        <div class="joystick-base" id="joystick-base">
+          <span class="joy-dir-hint joy-hint-up" id="joy-hint-up">ロブ</span>
+          <span class="joy-dir-hint joy-hint-down" id="joy-hint-down">鋭角</span>
+          <span class="joy-dir-hint joy-hint-left" id="joy-hint-left">軟打</span>
+          <span class="joy-dir-hint joy-hint-right" id="joy-hint-right">強打</span>
+          <div class="joystick-knob" id="joystick-knob"></div>
         </div>
-        <button type="button" class="touch-btn touch-btn-lr" data-touch="right" id="touch-right">
-          ▶<span class="touch-btn-sub">右 / 前</span>
-        </button>
       </div>
 
-      <div class="touch-actions">
-        <button type="button" class="touch-btn touch-action-btn touch-action-jump" data-touch="jump" id="touch-jump">
-          JUMP<span class="touch-btn-sub">ジャンプ</span>
+      <!-- Right Thumb: Angled Ergonomic Circular Arcade Buttons -->
+      <div class="touch-actions" id="touch-actions">
+        <button type="button" class="touch-arc-btn touch-arc-jump" data-action="jump" id="touch-jump">
+          <span class="touch-arc-main">JUMP</span>
+          <span class="touch-arc-sub" id="touch-jump-sub">跳 / ブロック</span>
         </button>
-        <button type="button" class="touch-btn touch-action-btn touch-action-attack" data-touch="attack" id="touch-attack">
-          ATTACK<span class="touch-btn-sub">強打 / ダイブ</span>
+        <button type="button" class="touch-arc-btn touch-arc-attack" data-action="attack" id="touch-attack">
+          <span class="touch-arc-main" id="touch-attack-main">SPIKE</span>
+          <span class="touch-arc-sub" id="touch-attack-sub">強打 / ダイブ</span>
         </button>
       </div>
     </section>

@@ -1,32 +1,46 @@
 /**
- * IGNITE VOLLEY - Main Game Loop, State Machine, Input Controller & UI Wiring
+ * IGNITE VOLLEY - Main Game Loop, 2v2 Team Synergy, Virtual Analog Joystick & Broadcast Presentation
  */
 
-import { WORLD, CHARACTERS, CPU_PRESETS, getCharacterById } from './config.js';
+import {
+  WORLD,
+  CHARACTERS,
+  CPU_PRESETS,
+  getCharacterById,
+  getPartnerCharacter,
+} from './config.js';
 import {
   createPlayer,
   createBall,
   resetPositionsForServe,
   updatePlayer,
   handleServeState,
+  resolveNetBlock,
+  resolveTeamBallContacts,
   updateBallPhysics,
-  resolvePlayerBallContact,
 } from './physics.js';
-import { createCpuBrain, computeCpuInput } from './ai.js';
+import {
+  createCpuBrain,
+  computePartnerInput,
+  computeCpuTeamInputs,
+} from './ai.js';
 import { SoundEngine } from './audio.js';
 import { EffectsManager } from './effects.js';
 import { ArenaRenderer } from './renderer.js';
 
 // ============================================================================
-// Setup & Match State
+// Match Configuration & Live Game State
 // ============================================================================
 const config = {
-  mode: 'cpu',         // 'cpu' | '2p'
+  teamSize: 2,          // 2 = 2v2 Combo Mode (default!), 1 = 1v1 Classic
+  mode: 'cpu',          // 'cpu' | '2p'
   difficulty: 'normal', // 'easy' | 'normal' | 'hard' | 'ace'
-  targetPoints: 10,    // 5 | 10 | 15
+  targetPoints: 10,     // 5 | 10 | 15
   deuceEnabled: true,
   char1P: 'allrounder',
+  partner1P: 'technical',
   char2P: 'speed',
+  partner2P: 'power',
 };
 
 const sound = new SoundEngine();
@@ -34,61 +48,117 @@ const effects = new EffectsManager();
 const canvas = document.getElementById('game-canvas');
 const renderer = new ArenaRenderer(canvas);
 
+canvas.addEventListener('pointerdown', () => window.focus());
+
 const gameState = {
   phase: 'DEMO', // 'DEMO' | 'SERVE' | 'RALLY' | 'POINT_PAUSE' | 'PAUSED' | 'MATCH_OVER'
   previousPhaseBeforePause: 'SERVE',
+  teamSize: 2,
   mode: 'cpu',
   scores: { left: 0, right: 0 },
-  leftPlayer: createPlayer('left', getCharacterById(config.char1P)),
-  rightPlayer: createPlayer('right', getCharacterById(config.char2P)),
+  leftTeam: [],
+  rightTeam: [],
   ball: createBall(),
   net: { bendX: 0, bendVel: 0 },
+  liveAimLabel: '',
   rally: {
     serverSide: 'left',
+    serverSlot: 0,
+    leftServeRot: 0,
+    rightServeRot: 0,
     touchSide: null,
     touchCount: 0,
     rallyHits: 0,
     pointTimer: 0,
     netGrazed: false,
+    teamContactLock: 0,
+    tossTarget: null,
   },
   stats: {
     maxRally: 0,
     spikeWinners: 0,
+    blockWinners: 0,
   },
-  cpuRightBrain: createCpuBrain(CPU_PRESETS.normal),
-  cpuLeftDemoBrain: createCpuBrain(CPU_PRESETS.hard),
+  leftPartnerBrain: createCpuBrain(CPU_PRESETS.hard),
+  rightPartnerBrain: createCpuBrain(CPU_PRESETS.hard),
+  rightCpuBrains: [createCpuBrain(CPU_PRESETS.normal), createCpuBrain(CPU_PRESETS.normal)],
+  leftDemoBrains: [createCpuBrain(CPU_PRESETS.hard), createCpuBrain(CPU_PRESETS.hard)],
 };
 
-// Initialize attract-mode background demo match
+function buildTeams(isDemo = false) {
+  const size = config.teamSize;
+  const p1Main = createPlayer('left', getCharacterById(config.char1P), 0, !isDemo);
+  const leftTeam = [p1Main];
+  if (size === 2) {
+    const p1PartnerChar = getPartnerCharacter(config.char1P, config.partner1P);
+    config.partner1P = p1PartnerChar.id;
+    leftTeam.push(createPlayer('left', p1PartnerChar, 1, false));
+  }
+
+  const p2IsHuman = !isDemo && config.mode === '2p';
+  const p2Main = createPlayer('right', getCharacterById(config.char2P), 0, p2IsHuman);
+  const rightTeam = [p2Main];
+  if (size === 2) {
+    const p2PartnerChar = getPartnerCharacter(config.char2P, config.partner2P);
+    config.partner2P = p2PartnerChar.id;
+    rightTeam.push(createPlayer('right', p2PartnerChar, 1, false));
+  }
+
+  gameState.teamSize = size;
+  gameState.leftTeam = leftTeam;
+  gameState.rightTeam = rightTeam;
+}
+
 function initDemoMatch() {
+  sound.stopBgm();
   gameState.phase = 'DEMO';
-  gameState.leftPlayer = createPlayer('left', getCharacterById(config.char1P));
-  gameState.rightPlayer = createPlayer('right', getCharacterById(config.char2P));
-  gameState.cpuLeftDemoBrain = createCpuBrain(CPU_PRESETS.hard);
-  gameState.cpuRightBrain = createCpuBrain(CPU_PRESETS.hard);
+  buildTeams(true);
+  gameState.leftDemoBrains = [createCpuBrain(CPU_PRESETS.hard), createCpuBrain(CPU_PRESETS.hard)];
+  gameState.rightCpuBrains = [createCpuBrain(CPU_PRESETS.hard), createCpuBrain(CPU_PRESETS.hard)];
   gameState.rally.serverSide = Math.random() < 0.5 ? 'left' : 'right';
+  gameState.rally.serverSlot = 0;
   gameState.rally.touchSide = null;
   gameState.rally.touchCount = 0;
   gameState.rally.rallyHits = 0;
-  resetPositionsForServe(gameState.leftPlayer, gameState.rightPlayer, gameState.ball, gameState.rally.serverSide);
+  gameState.rally.tossTarget = null;
+  resetPositionsForServe(gameState.leftTeam, gameState.rightTeam, gameState.ball, gameState.rally.serverSide, 0);
 }
 
 // ============================================================================
-// Keyboard & Multi-Touch Input Handling
+// Keyboard + iPhone Virtual Analog Joystick + Ergonomic Twin Arcade Buttons
 // ============================================================================
 const keysDown = new Set();
 const keysJustPressed = new Set();
 
-const touchState = {
-  left: false,
-  right: false,
-  up: false,
-  down: false,
+const touchInput = {
+  joyActive: false,
+  joyTouchId: null,
+  joyX: 0,           // -1..+1 analog horizontal
+  joyY: 0,           // -1..+1 analog vertical
   jump: false,
   attack: false,
   jumpJustPressed: false,
   attackJustPressed: false,
 };
+
+function resetAllTouchInputs() {
+  touchInput.joyActive = false;
+  touchInput.joyTouchId = null;
+  touchInput.joyX = 0;
+  touchInput.joyY = 0;
+  touchInput.jump = false;
+  touchInput.attack = false;
+
+  const knob = document.getElementById('joystick-knob');
+  const base = document.getElementById('joystick-base');
+  if (knob) knob.style.transform = 'translate3d(0px, 0px, 0px)';
+  if (base) base.classList.remove('is-active');
+
+  ['joy-hint-up', 'joy-hint-down', 'joy-hint-left', 'joy-hint-right'].forEach((id) => {
+    document.getElementById(id)?.classList.remove('is-lit');
+  });
+  document.querySelectorAll('.touch-arc-btn').forEach((btn) => btn.classList.remove('is-pressed'));
+}
 
 window.addEventListener('keydown', (e) => {
   const trackedCodes = [
@@ -97,12 +167,10 @@ window.addEventListener('keydown', (e) => {
     'Space', 'Enter', 'Slash', 'ShiftRight', 'Escape',
   ];
   if (trackedCodes.includes(e.code)) {
-    // Allow Escape to toggle pause during active match
     if (e.code === 'Escape') {
       togglePauseMenu();
       return;
     }
-    // Don't hijack Space/Enter when setup or modal screen buttons are focused & visible
     if (isAnyModalOpen()) return;
 
     e.preventDefault();
@@ -120,142 +188,257 @@ window.addEventListener('keyup', (e) => {
 window.addEventListener('blur', () => {
   keysDown.clear();
   keysJustPressed.clear();
-  for (const k of Object.keys(touchState)) {
-    touchState[k] = false;
-  }
+  resetAllTouchInputs();
 });
-
-function resetAllTouchInputs() {
-  ['left', 'right', 'up', 'down', 'jump', 'attack'].forEach((k) => {
-    touchState[k] = false;
-  });
-  document.querySelectorAll('[data-touch]').forEach((btn) => btn.classList.remove('is-pressed'));
-}
 
 function bindTouchControls() {
   const touchDock = document.getElementById('touch-dock');
-  const buttons = document.querySelectorAll('[data-touch]');
+  const joyZone = document.getElementById('joystick-zone');
+  const joyBase = document.getElementById('joystick-base');
+  const joyKnob = document.getElementById('joystick-knob');
+  const jumpBtn = document.getElementById('touch-jump');
+  const attackBtn = document.getElementById('touch-attack');
 
-  // Prevent iOS Safari pinch-zoom / double-tap zoom / context menu during rapid thumb play
+  // Block iOS Safari pinch-zoom / double-tap zoom / contextmenu callout
   ['gesturestart', 'gesturechange', 'contextmenu'].forEach((evtName) => {
     touchDock.addEventListener(evtName, (e) => e.preventDefault(), { passive: false });
     canvas.addEventListener(evtName, (e) => e.preventDefault(), { passive: false });
   });
 
-  // Recompute active buttons from all live touches (enables smooth thumb-sliding across D-pad & Jump->Attack!)
-  const syncActiveTouches = (touchList) => {
-    const activeActions = new Set();
+  let joyAnchorX = 0;
+  let joyAnchorY = 0;
+  const maxRadius = 36;
+
+  const applyJoystickVector = (clientX, clientY) => {
+    const dx = clientX - joyAnchorX;
+    const dy = clientY - joyAnchorY;
+    const dist = Math.hypot(dx, dy);
+    const clampedDist = Math.min(maxRadius, dist);
+    const angle = dist > 0.001 ? Math.atan2(dy, dx) : 0;
+
+    const visualX = Math.cos(angle) * clampedDist;
+    const visualY = Math.sin(angle) * clampedDist;
+    joyKnob.style.transform = `translate3d(${visualX.toFixed(1)}px, ${visualY.toFixed(1)}px, 0px)`;
+
+    const normX = dx / maxRadius;
+    const normY = dy / maxRadius;
+    const deadzone = 0.16;
+
+    touchInput.joyX = Math.abs(normX) < deadzone ? 0 : Math.max(-1, Math.min(1, normX));
+    touchInput.joyY = Math.abs(normY) < deadzone ? 0 : Math.max(-1, Math.min(1, normY));
+
+    document.getElementById('joy-hint-left')?.classList.toggle('is-lit', touchInput.joyX < -0.35);
+    document.getElementById('joy-hint-right')?.classList.toggle('is-lit', touchInput.joyX > 0.35);
+    document.getElementById('joy-hint-up')?.classList.toggle('is-lit', touchInput.joyY < -0.38);
+    document.getElementById('joy-hint-down')?.classList.toggle('is-lit', touchInput.joyY > 0.38);
+  };
+
+  const startJoystickAt = (clientX, clientY) => {
+    const rect = joyBase.getBoundingClientRect();
+    const baseCx = rect.left + rect.width * 0.5;
+    const baseCy = rect.top + rect.height * 0.5;
+    // Blend anchor slightly toward touch-down so tapping left/right rim responds immediately AND dragging feels centered!
+    joyAnchorX = baseCx * 0.7 + clientX * 0.3;
+    joyAnchorY = baseCy * 0.7 + clientY * 0.3;
+    touchInput.joyActive = true;
+    joyBase.classList.add('is-active');
+    applyJoystickVector(clientX, clientY);
+  };
+
+  const releaseJoystick = () => {
+    touchInput.joyActive = false;
+    touchInput.joyTouchId = null;
+    touchInput.joyX = 0;
+    touchInput.joyY = 0;
+    joyKnob.style.transform = 'translate3d(0px, 0px, 0px)';
+    joyBase.classList.remove('is-active');
+    ['joy-hint-up', 'joy-hint-down', 'joy-hint-left', 'joy-hint-right'].forEach((id) => {
+      document.getElementById(id)?.classList.remove('is-lit');
+    });
+  };
+
+  // Evaluate right-side action buttons across all non-joystick touches (with generous circular tolerance!)
+  const syncActionButtonsFromTouches = (touchList) => {
+    let nextJump = false;
+    let nextAttack = false;
+
+    const jRect = jumpBtn.getBoundingClientRect();
+    const aRect = attackBtn.getBoundingClientRect();
+    const jCx = jRect.left + jRect.width * 0.5;
+    const jCy = jRect.top + jRect.height * 0.5;
+    const aCx = aRect.left + aRect.width * 0.5;
+    const aCy = aRect.top + aRect.height * 0.5;
+    const jRad = jRect.width * 0.62;
+    const aRad = aRect.width * 0.62;
+
     for (let i = 0; i < touchList.length; i++) {
       const t = touchList[i];
-      const targetBtn = document.elementFromPoint(t.clientX, t.clientY)?.closest?.('[data-touch]');
-      if (targetBtn) {
-        activeActions.add(targetBtn.getAttribute('data-touch'));
+      if (t.identifier === touchInput.joyTouchId) continue;
+
+      const dJump = Math.hypot(t.clientX - jCx, t.clientY - jCy);
+      const dAttack = Math.hypot(t.clientX - aCx, t.clientY - aCy);
+
+      if (dJump <= jRad && dJump <= dAttack) {
+        nextJump = true;
+      } else if (dAttack <= aRad) {
+        nextAttack = true;
       }
     }
 
-    ['left', 'right', 'up', 'down', 'jump', 'attack'].forEach((action) => {
-      const wasActive = touchState[action];
-      const isActive = activeActions.has(action);
-      if (!wasActive && isActive) {
-        if (action === 'jump') touchState.jumpJustPressed = true;
-        if (action === 'attack') touchState.attackJustPressed = true;
-      }
-      touchState[action] = isActive;
-    });
+    if (!touchInput.jump && nextJump) touchInput.jumpJustPressed = true;
+    if (!touchInput.attack && nextAttack) touchInput.attackJustPressed = true;
 
-    buttons.forEach((btn) => {
-      const act = btn.getAttribute('data-touch');
-      btn.classList.toggle('is-pressed', activeActions.has(act));
-    });
+    touchInput.jump = nextJump;
+    touchInput.attack = nextAttack;
+    jumpBtn.classList.toggle('is-pressed', nextJump);
+    attackBtn.classList.toggle('is-pressed', nextAttack);
   };
 
-  const handleTouchEvent = (e) => {
+  // Multi-touch handler on the entire touch dock
+  const handleDockTouches = (e) => {
     if (e.cancelable) e.preventDefault();
     window.focus();
     sound.init();
-    syncActiveTouches(e.touches);
+
+    // 1) Check if an existing joystick finger is still active or ended
+    let foundJoyFinger = null;
+    if (touchInput.joyTouchId !== null) {
+      for (let i = 0; i < e.touches.length; i++) {
+        if (e.touches[i].identifier === touchInput.joyTouchId) {
+          foundJoyFinger = e.touches[i];
+          break;
+        }
+      }
+      if (!foundJoyFinger) {
+        releaseJoystick();
+      } else {
+        applyJoystickVector(foundJoyFinger.clientX, foundJoyFinger.clientY);
+      }
+    }
+
+    // 2) Check if a newly started finger landed inside the left joystick zone!
+    if (touchInput.joyTouchId === null && e.type === 'touchstart') {
+      const zoneRect = joyZone.getBoundingClientRect();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (
+          t.clientX >= zoneRect.left - 18 &&
+          t.clientX <= zoneRect.right + 28 &&
+          t.clientY >= zoneRect.top - 24 &&
+          t.clientY <= zoneRect.bottom + 18
+        ) {
+          touchInput.joyTouchId = t.identifier;
+          startJoystickAt(t.clientX, t.clientY);
+          break;
+        }
+      }
+    }
+
+    // 3) Sync right-thumb circular buttons (supports sliding thumb from JUMP -> SPIKE!)
+    syncActionButtonsFromTouches(e.touches);
   };
 
-  touchDock.addEventListener('touchstart', handleTouchEvent, { passive: false });
-  touchDock.addEventListener('touchmove', handleTouchEvent, { passive: false });
-  touchDock.addEventListener('touchend', handleTouchEvent, { passive: false });
-  touchDock.addEventListener('touchcancel', handleTouchEvent, { passive: false });
+  touchDock.addEventListener('touchstart', handleDockTouches, { passive: false });
+  touchDock.addEventListener('touchmove', handleDockTouches, { passive: false });
+  touchDock.addEventListener('touchend', handleDockTouches, { passive: false });
+  touchDock.addEventListener('touchcancel', handleDockTouches, { passive: false });
 
-  // Desktop mouse pointer fallback (for 2-in-1 / desktop testing)
-  buttons.forEach((btn) => {
-    const action = btn.getAttribute('data-touch');
+  // Desktop mouse pointer fallback for testing virtual joystick & circular buttons
+  let mouseJoyDragging = false;
+  joyZone.addEventListener('pointerdown', (e) => {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    e.preventDefault();
+    window.focus();
+    sound.init();
+    mouseJoyDragging = true;
+    joyZone.setPointerCapture?.(e.pointerId);
+    startJoystickAt(e.clientX, e.clientY);
+  });
+  joyZone.addEventListener('pointermove', (e) => {
+    if (!mouseJoyDragging || (e.pointerType && e.pointerType !== 'mouse')) return;
+    applyJoystickVector(e.clientX, e.clientY);
+  });
+  const endMouseJoy = (e) => {
+    if (!mouseJoyDragging || (e.pointerType && e.pointerType !== 'mouse')) return;
+    mouseJoyDragging = false;
+    releaseJoystick();
+  };
+  joyZone.addEventListener('pointerup', endMouseJoy);
+  joyZone.addEventListener('pointercancel', endMouseJoy);
 
-    const mousePress = (e) => {
+  [
+    [jumpBtn, 'jump'],
+    [attackBtn, 'attack'],
+  ].forEach(([btn, key]) => {
+    const mDown = (e) => {
       if (e.pointerType && e.pointerType !== 'mouse') return;
       e.preventDefault();
       window.focus();
       sound.init();
-      if (!touchState[action]) {
-        if (action === 'jump') touchState.jumpJustPressed = true;
-        if (action === 'attack') touchState.attackJustPressed = true;
+      if (!touchInput[key]) {
+        if (key === 'jump') touchInput.jumpJustPressed = true;
+        if (key === 'attack') touchInput.attackJustPressed = true;
       }
-      touchState[action] = true;
+      touchInput[key] = true;
       btn.classList.add('is-pressed');
     };
-
-    const mouseRelease = (e) => {
+    const mUp = (e) => {
       if (e.pointerType && e.pointerType !== 'mouse') return;
       e.preventDefault();
-      touchState[action] = false;
+      touchInput[key] = false;
       btn.classList.remove('is-pressed');
     };
-
-    btn.addEventListener('pointerdown', mousePress);
-    btn.addEventListener('pointerup', mouseRelease);
-    btn.addEventListener('pointercancel', mouseRelease);
-    btn.addEventListener('pointerleave', mouseRelease);
+    btn.addEventListener('pointerdown', mDown);
+    btn.addEventListener('pointerup', mUp);
+    btn.addEventListener('pointerleave', mUp);
+    btn.addEventListener('pointercancel', mUp);
   });
 }
 
 function readPlayer1Input(is2PMode) {
-  let moveX = 0;
-  let aimY = 0;
-  let jumpJust = false;
-  let attackJust = false;
+  let moveX = touchInput.joyX;
+  let aimY = Math.abs(touchInput.joyY) > 0.36 ? Math.sign(touchInput.joyY) : 0;
+  let jumpJust = touchInput.jumpJustPressed;
+  let attackJust = touchInput.attackJustPressed;
 
   if (is2PMode) {
-    // 1P Dedicated Left-Hand Keys + Touch Pad
-    if (keysDown.has('KeyA') || touchState.left) moveX -= 1;
-    if (keysDown.has('KeyD') || touchState.right) moveX += 1;
-    if (keysDown.has('KeyW') || touchState.up) aimY -= 1;
-    if (keysDown.has('KeyS') || touchState.down) aimY += 1;
+    if (keysDown.has('KeyA')) moveX = -1;
+    if (keysDown.has('KeyD')) moveX = 1;
+    if (keysDown.has('KeyW')) aimY = -1;
+    if (keysDown.has('KeyS')) aimY = 1;
 
-    jumpJust = keysJustPressed.has('KeyW') || touchState.jumpJustPressed;
+    jumpJust = jumpJust || keysJustPressed.has('KeyW');
     attackJust =
+      attackJust ||
       keysJustPressed.has('KeyF') ||
       keysJustPressed.has('KeyG') ||
       keysJustPressed.has('KeyC') ||
-      keysJustPressed.has('Space') ||
-      touchState.attackJustPressed;
+      keysJustPressed.has('Space');
   } else {
-    // 1P vs CPU: Both WASD and Arrow Keys work seamlessly!
-    if (keysDown.has('KeyA') || keysDown.has('ArrowLeft') || touchState.left) moveX -= 1;
-    if (keysDown.has('KeyD') || keysDown.has('ArrowRight') || touchState.right) moveX += 1;
-    if (keysDown.has('KeyW') || keysDown.has('ArrowUp') || touchState.up) aimY -= 1;
-    if (keysDown.has('KeyS') || keysDown.has('ArrowDown') || touchState.down) aimY += 1;
+    if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) moveX = -1;
+    if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) moveX = 1;
+    if (keysDown.has('KeyW') || keysDown.has('ArrowUp')) aimY = -1;
+    if (keysDown.has('KeyS') || keysDown.has('ArrowDown')) aimY = 1;
 
-    jumpJust =
-      keysJustPressed.has('KeyW') ||
-      keysJustPressed.has('ArrowUp') ||
-      touchState.jumpJustPressed;
-
+    jumpJust = jumpJust || keysJustPressed.has('KeyW') || keysJustPressed.has('ArrowUp');
     attackJust =
+      attackJust ||
       keysJustPressed.has('Space') ||
       keysJustPressed.has('KeyF') ||
       keysJustPressed.has('KeyJ') ||
       keysJustPressed.has('KeyZ') ||
-      keysJustPressed.has('Enter') ||
-      touchState.attackJustPressed;
+      keysJustPressed.has('Enter');
   }
 
+  // Update live aerial shot-aim preview label for 1P!
+  if (moveX < -0.35) gameState.liveAimLabel = '軟打 ↺';
+  else if (aimY < 0) gameState.liveAimLabel = 'ハイロブ ↗';
+  else if (aimY > 0) gameState.liveAimLabel = '鋭角 ↘';
+  else gameState.liveAimLabel = '強打 →';
+
   return {
-    moveX: Math.sign(moveX),
-    aimY: Math.sign(aimY),
+    moveX,
+    aimY,
     jumpJustPressed: jumpJust,
     attackJustPressed: attackJust,
     speedScale: 1,
@@ -284,12 +467,47 @@ function readPlayer2Input() {
 
 function clearFrameInputEdges() {
   keysJustPressed.clear();
-  touchState.jumpJustPressed = false;
-  touchState.attackJustPressed = false;
+  touchInput.jumpJustPressed = false;
+  touchInput.attackJustPressed = false;
+}
+
+/**
+ * Updates right-thumb circular button labels dynamically based on 1P's live court context!
+ */
+function updateDynamicTouchLabels() {
+  const p1 = gameState.leftTeam[0];
+  if (!p1) return;
+
+  const attackBtn = document.getElementById('touch-attack');
+  const attackMain = document.getElementById('touch-attack-main');
+  const attackSub = document.getElementById('touch-attack-sub');
+  const jumpSub = document.getElementById('touch-jump-sub');
+  if (!attackMain || !jumpSub) return;
+
+  const holdingServe = gameState.phase === 'SERVE' && gameState.ball.heldBy === 'left' && gameState.ball.holderId === p1.id;
+
+  if (holdingServe) {
+    attackMain.textContent = 'SERVE';
+    attackSub.textContent = 'サーブ';
+    jumpSub.textContent = 'トス上げ';
+    attackBtn.classList.add('is-spike-ready');
+  } else if (!p1.onGround) {
+    attackMain.textContent = 'SPIKE!';
+    attackSub.textContent = 'スマッシュ';
+    jumpSub.textContent = Math.abs(p1.x - WORLD.NET_X) < WORLD.BLOCK_NET_ZONE ? 'ブロック中' : '空中';
+    attackBtn.classList.add('is-spike-ready');
+  } else {
+    attackMain.textContent = 'DIVE';
+    attackSub.textContent = 'ダイブ拾い';
+    const nearNetDefending =
+      Math.abs(p1.x - WORLD.NET_X) < 155 && gameState.rally.touchSide !== 'left';
+    jumpSub.textContent = nearNetDefending ? 'ブロック!' : 'ジャンプ';
+    attackBtn.classList.remove('is-spike-ready');
+  }
 }
 
 // ============================================================================
-// Physics & Effects Event Callbacks
+// Physics, Commentary & Stadium FX Event Callbacks
 // ============================================================================
 function buildPhysicsCallbacks(isSilentDemo = false) {
   return {
@@ -310,7 +528,10 @@ function buildPhysicsCallbacks(isSilentDemo = false) {
     },
     onServeToss(server, ball) {
       effects.spawnImpactRing(ball.x, ball.y, '#ffffff', 42, false);
-      if (!isSilentDemo) sound.playReceive();
+      if (!isSilentDemo) {
+        sound.playReceive();
+        effects.setCommentary(`${server.char.shortName}、高くトスを上げた！ジャンプサーブだ！`, '#ffb703', 1.8);
+      }
     },
     onServeHit(server, ball) {
       const color = server.side === 'left' ? '#e63946' : '#1d8cf8';
@@ -318,62 +539,135 @@ function buildPhysicsCallbacks(isSilentDemo = false) {
       effects.triggerShake(5, 0.14);
       if (!isSilentDemo) sound.playSpike(false);
     },
-    onSpike(player, ball, shotType) {
+    onBlockShutout(defender, ball) {
+      const color = defender.side === 'left' ? '#e63946' : '#1d8cf8';
+      effects.triggerHitStop(0.095);
+      effects.triggerShake(15, 0.28);
+      effects.triggerCameraZoom(1.075, WORLD.NET_X, ball.y, 0.28);
+      effects.triggerSpeedLines(ball.vx, ball.vy, '#ffb703', 1.0);
+      effects.spawnImpactRing(ball.x, ball.y, '#ffb703', 105, false);
+      effects.spawnSparks(ball.x, ball.y, ball.vx, ball.vy, '#ffb703', 20);
+      effects.spawnCallout(ball.x, ball.y - 28, 'ドシャット!!', 'IRON SHUT OUT!!', '#ffb703');
+      if (!isSilentDemo) {
+        sound.playBlockShutout();
+        effects.flashLedBanner('IRON WALL SHUT OUT!!', color, 2.2);
+        effects.setCommentary(
+          `鉄壁のドシャット！！${defender.char.shortName}がネット際で完全に叩き落としたーっ！`,
+          '#ffb703',
+          2.6
+        );
+      }
+      updateHud();
+    },
+    onBlockOneTouch(defender, ball) {
+      effects.triggerHitStop(0.04);
+      effects.spawnImpactRing(ball.x, ball.y, '#38bdf8', 66, false);
+      effects.spawnCallout(ball.x, ball.y - 28, 'ワンタッチ!', 'ONE TOUCH', '#38bdf8');
+      if (!isSilentDemo) {
+        sound.playBlockOneTouch();
+        sound.playCrowdGasp();
+        effects.setCommentary(
+          `${defender.char.shortName}がワンタッチで勢いを殺した！ここから切り返せるか！？`,
+          '#38bdf8',
+          2.2
+        );
+      }
+      updateHud();
+    },
+    onSpike(player, ball, shotType, isComboSpike) {
       const isLeft = player.side === 'left';
       const teamColor = isLeft ? '#e63946' : '#1d8cf8';
       const heavy = ball.powerLevel >= 2 || shotType === 'jump_serve';
 
       if (shotType === 'feint') {
-        effects.spawnImpactRing(ball.x, ball.y, '#38bdf8', 52, false);
+        effects.spawnImpactRing(ball.x, ball.y, '#38bdf8', 54, false);
         effects.spawnCallout(ball.x, ball.y - 28, '軟打!', 'FEINT DROP', '#38bdf8');
-        if (!isSilentDemo) sound.playFeint();
+        if (!isSilentDemo) {
+          sound.playFeint();
+          effects.setCommentary(`${player.char.shortName}、ブロックの裏へ絶妙なフェイント！`, '#38bdf8', 2.0);
+        }
       } else if (shotType === 'lob') {
         effects.spawnImpactRing(ball.x, ball.y, '#ffb703', 64, false);
         effects.spawnCallout(ball.x, ball.y - 28, 'ハイロブ!', 'DEEP LOB', '#ffb703');
         effects.triggerHitStop(0.035);
-        if (!isSilentDemo) sound.playSpike(false);
+        if (!isSilentDemo) {
+          sound.playSpike(false);
+          effects.setCommentary(`ブロックの頭上を越える鮮やかなハイロブ！！`, '#ffb703', 2.0);
+        }
       } else if (shotType === 'sharp') {
-        effects.triggerHitStop(heavy ? 0.08 : 0.06);
-        effects.triggerShake(heavy ? 12 : 9, 0.22);
-        effects.triggerSpeedLines(ball.vx, ball.vy, teamColor, heavy ? 1.0 : 0.78);
-        effects.spawnImpactRing(ball.x, ball.y, '#ffb703', 88, false);
-        effects.spawnSparks(ball.x, ball.y, ball.vx, ball.vy, '#ffb703', 14);
-        effects.spawnCallout(ball.x, ball.y - 32, '鋭角!!', 'SHARP SPIKE', '#ffb703');
-        if (!isSilentDemo) sound.playSpike(true);
+        effects.triggerHitStop(heavy ? 0.085 : 0.065);
+        effects.triggerShake(heavy ? 13 : 9, 0.23);
+        effects.triggerCameraZoom(1.055, ball.x, ball.y, 0.22);
+        effects.triggerSpeedLines(ball.vx, ball.vy, teamColor, heavy ? 1.0 : 0.8);
+        effects.spawnImpactRing(ball.x, ball.y, '#ffb703', 92, false);
+        effects.spawnSparks(ball.x, ball.y, ball.vx, ball.vy, '#ffb703', 16);
+        effects.spawnCallout(ball.x, ball.y - 32, isComboSpike ? '速攻鋭角!!' : '鋭角!!', 'SHARP CROSS', '#ffb703');
+        if (!isSilentDemo) {
+          sound.playSpike(true);
+          effects.flashLedBanner('SHARP CROSS SPIKE!!', teamColor, 1.8);
+          effects.setCommentary(
+            isComboSpike
+              ? `コンビ炸裂！！${player.char.shortName}がネット際へ鋭角に叩きつけたーっ！`
+              : `${player.char.shortName}、角度をつけた鋭角クロススパイク！！`,
+            teamColor,
+            2.3
+          );
+        }
       } else if (shotType === 'jump_serve') {
         effects.triggerHitStop(0.075);
-        effects.triggerShake(11, 0.22);
+        effects.triggerShake(12, 0.22);
+        effects.triggerCameraZoom(1.05, ball.x, ball.y, 0.2);
         effects.triggerSpeedLines(ball.vx, ball.vy, '#ffb703', 0.95);
         effects.spawnImpactRing(ball.x, ball.y, teamColor, 92, false);
         effects.spawnSparks(ball.x, ball.y, ball.vx, ball.vy, '#ffb703', 15);
         effects.spawnCallout(ball.x, ball.y - 34, '轟砲サーブ!!', 'JUMP SERVE', '#ffb703');
-        if (!isSilentDemo) sound.playSpike(true);
+        if (!isSilentDemo) {
+          sound.playSpike(true);
+          effects.flashLedBanner('POWER JUMP SERVE!!', '#ffb703', 1.8);
+        }
       } else {
         // Straight Power Drive
-        effects.triggerHitStop(heavy ? 0.085 : 0.06);
-        effects.triggerShake(heavy ? 13 : 9, 0.22);
-        effects.triggerSpeedLines(ball.vx, ball.vy, teamColor, heavy ? 1.0 : 0.8);
-        effects.spawnImpactRing(ball.x, ball.y, teamColor, heavy ? 98 : 80, false);
-        effects.spawnSparks(ball.x, ball.y, ball.vx, ball.vy, heavy ? '#e63946' : '#ffb703', heavy ? 18 : 12);
+        effects.triggerHitStop(heavy ? 0.09 : 0.065);
+        effects.triggerShake(heavy ? 14 : 9.5, 0.24);
+        if (heavy || isComboSpike) {
+          effects.triggerCameraZoom(1.06, ball.x, ball.y, 0.24);
+        }
+        effects.triggerSpeedLines(ball.vx, ball.vy, teamColor, heavy ? 1.0 : 0.82);
+        effects.spawnImpactRing(ball.x, ball.y, teamColor, heavy ? 100 : 82, false);
+        effects.spawnSparks(ball.x, ball.y, ball.vx, ball.vy, heavy ? '#e63946' : '#ffb703', heavy ? 18 : 13);
         effects.spawnCallout(
           ball.x,
           ball.y - 32,
-          heavy ? '豪腕強打!!' : '強打!!',
-          heavy ? 'HEAVY SMASH' : 'STRAIGHT DRIVE',
+          isComboSpike ? 'コンビ強打!!' : heavy ? '豪腕強打!!' : '強打!!',
+          isComboSpike ? '2v2 COMBO SMASH' : 'STRAIGHT DRIVE',
           heavy ? '#ff5964' : '#ffb703'
         );
-        if (!isSilentDemo) sound.playSpike(heavy);
+        if (!isSilentDemo) {
+          sound.playSpike(heavy);
+          effects.flashLedBanner(isComboSpike ? '2v2 COMBO SMASH!!' : 'POWER SPIKE!!', teamColor, 1.8);
+          effects.setCommentary(
+            isComboSpike
+              ? `相棒のトスから${player.char.shortName}の渾身ストレート！！コートを貫く！`
+              : `${player.char.shortName}の豪快なストレート強打！！`,
+            teamColor,
+            2.3
+          );
+        }
       }
       updateHud();
     },
     onDig(player, ball, incomingPower) {
-      effects.spawnImpactRing(ball.x, ball.y, '#4ade80', 70, false);
-      effects.spawnDust(player.x, WORLD.FLOOR_Y, 0, 8);
+      effects.spawnImpactRing(ball.x, ball.y, '#4ade80', 72, false);
+      effects.spawnDust(player.x, WORLD.FLOOR_Y, 0, 9);
       if (incomingPower >= 1) {
         effects.triggerHitStop(0.045);
-        effects.spawnCallout(player.x, player.feetY - 95, '死守!!', 'NICE DIG!', '#4ade80');
+        effects.spawnCallout(player.x, player.feetY - 98, '死守!!', 'SUPER DIG!', '#4ade80');
+        if (!isSilentDemo) {
+          sound.playCrowdGasp();
+          effects.setCommentary(`拾ったーっ！！${player.char.shortName}、執念のフライングレシーブ！`, '#4ade80', 2.3);
+        }
       } else {
-        effects.spawnCallout(player.x, player.feetY - 92, 'ナイスレシーブ!', 'DIG', '#4ade80');
+        effects.spawnCallout(player.x, player.feetY - 94, 'ナイス拾い!', 'DIG', '#4ade80');
       }
       if (!isSilentDemo) sound.playReceive();
       updateHud();
@@ -382,18 +676,34 @@ function buildPhysicsCallbacks(isSilentDemo = false) {
       effects.spawnDust(player.x, WORLD.FLOOR_Y, -player.facing, 10);
       effects.triggerShake(6, 0.14);
     },
-    onReceive(player, ball, touchNum) {
-      effects.spawnImpactRing(ball.x, ball.y, 'rgba(255,255,255,0.8)', 44, false);
-      if (touchNum === 2) {
-        effects.spawnCallout(ball.x, ball.y - 26, 'トス!', 'SET', '#f5f7fa');
+    onReceive(player, ball, touchNum, partner) {
+      if (touchNum === 2 && ball.lastShotType === 'toss') {
+        effects.spawnImpactRing(ball.x, ball.y, '#ffd166', 54, false);
+        effects.spawnCallout(ball.x, ball.y - 28, 'ナイストス!', 'PINPOINT SET', '#ffd166');
+        if (!isSilentDemo) {
+          sound.playSetterToss();
+          if (partner) {
+            effects.setCommentary(
+              `${player.char.shortName}から絶妙なトスが上がった！${partner.char.shortName}、決めるか──！？`,
+              '#ffd166',
+              2.2
+            );
+          }
+        }
+      } else {
+        effects.spawnImpactRing(ball.x, ball.y, 'rgba(255,255,255,0.8)', 44, false);
+        if (!isSilentDemo) sound.playReceive();
       }
-      if (!isSilentDemo) sound.playReceive();
       updateHud();
     },
     onNetHit(ball, isTopTape) {
       if (isTopTape && !gameState.rally.netGrazed) {
         gameState.rally.netGrazed = true;
         effects.spawnCallout(WORLD.NET_X, WORLD.NET_TOP_Y - 36, 'ネットイン!?', 'NET CORD', '#ffb703');
+        if (!isSilentDemo) {
+          sound.playCrowdGasp();
+          effects.setCommentary(`白帯に当たって軌道が変わった！ネットインだーっ！？`, '#ffb703', 2.0);
+        }
       }
       if (!isSilentDemo) sound.playNetHit();
     },
@@ -409,11 +719,13 @@ function buildPhysicsCallbacks(isSilentDemo = false) {
 }
 
 // ============================================================================
-// Match Flow & Scoring Rules
+// Match Flow, Rotation & Scoring Rules
 // ============================================================================
 function startNewMatch() {
   window.focus();
   sound.init();
+  sound.setClimaxMode(false);
+  sound.startBgm();
   sound.playWhistle(false);
 
   gameState.mode = config.mode;
@@ -421,28 +733,38 @@ function startNewMatch() {
   gameState.scores.right = 0;
   gameState.stats.maxRally = 0;
   gameState.stats.spikeWinners = 0;
+  gameState.stats.blockWinners = 0;
+  gameState.rally.leftServeRot = 0;
+  gameState.rally.rightServeRot = 0;
 
-  gameState.leftPlayer = createPlayer('left', getCharacterById(config.char1P));
-  gameState.rightPlayer = createPlayer('right', getCharacterById(config.char2P));
-  gameState.cpuRightBrain = createCpuBrain(CPU_PRESETS[config.difficulty]);
+  buildTeams(false);
+
+  const preset = CPU_PRESETS[config.difficulty];
+  gameState.rightCpuBrains = [createCpuBrain(preset), createCpuBrain(preset)];
+  gameState.leftPartnerBrain = createCpuBrain(CPU_PRESETS.hard);
+  gameState.rightPartnerBrain = createCpuBrain(CPU_PRESETS.hard);
 
   effects.reset();
-  prepareNextServe('left');
+  effects.setCommentary('試合開始！！相棒とのコンビ攻撃とブロックで主導権を握れ！', '#ffb703', 2.8);
+  prepareNextServe('left', 0);
 
   hideAllOverlays();
   document.getElementById('hud-overlay').classList.remove('is-hidden');
   updateHud();
 }
 
-function prepareNextServe(serverSide) {
+function prepareNextServe(serverSide, serverSlot = 0) {
   gameState.phase = 'SERVE';
   gameState.rally.serverSide = serverSide;
+  gameState.rally.serverSlot = serverSlot;
   gameState.rally.touchSide = null;
   gameState.rally.touchCount = 0;
   gameState.rally.rallyHits = 0;
   gameState.rally.netGrazed = false;
+  gameState.rally.teamContactLock = 0;
+  gameState.rally.tossTarget = null;
 
-  resetPositionsForServe(gameState.leftPlayer, gameState.rightPlayer, gameState.ball, serverSide);
+  resetPositionsForServe(gameState.leftTeam, gameState.rightTeam, gameState.ball, serverSide, serverSlot);
   updateHud();
 }
 
@@ -483,31 +805,32 @@ function isMatchPointState() {
 
 function awardPoint(winnerSide, reason = 'floor', isSilentDemo = false) {
   if (gameState.phase === 'DEMO') {
-    // In background demo, immediately reset for continuous rally action
     const heavy = gameState.ball.powerLevel >= 1;
     effects.spawnImpactRing(
       gameState.ball.x,
       WORLD.FLOOR_Y,
       winnerSide === 'left' ? '#e63946' : '#1d8cf8',
-      heavy ? 90 : 62,
+      heavy ? 92 : 64,
       true
     );
     gameState.rally.serverSide = winnerSide;
     gameState.rally.touchSide = null;
     gameState.rally.touchCount = 0;
     gameState.rally.rallyHits = 0;
-    resetPositionsForServe(gameState.leftPlayer, gameState.rightPlayer, gameState.ball, winnerSide);
+    gameState.rally.tossTarget = null;
+    resetPositionsForServe(gameState.leftTeam, gameState.rightTeam, gameState.ball, winnerSide, 0);
     return;
   }
 
   if (gameState.phase !== 'RALLY' && gameState.phase !== 'SERVE') return;
 
+  const prevServerSide = gameState.rally.serverSide;
   const heavy = gameState.ball.powerLevel >= 1;
   const winColor = winnerSide === 'left' ? '#e63946' : '#1d8cf8';
 
   if (reason === 'floor') {
-    effects.spawnImpactRing(gameState.ball.x, WORLD.FLOOR_Y, winColor, heavy ? 105 : 70, true);
-    effects.spawnDust(gameState.ball.x, WORLD.FLOOR_Y, 0, heavy ? 12 : 7);
+    effects.spawnImpactRing(gameState.ball.x, WORLD.FLOOR_Y, winColor, heavy ? 110 : 72, true);
+    effects.spawnDust(gameState.ball.x, WORLD.FLOOR_Y, 0, heavy ? 13 : 7);
     effects.triggerShake(heavy ? 14 : 7, 0.25);
     if (!isSilentDemo) sound.playFloorSlam(heavy);
   }
@@ -515,72 +838,108 @@ function awardPoint(winnerSide, reason = 'floor', isSilentDemo = false) {
   gameState.scores[winnerSide] += 1;
   gameState.stats.maxRally = Math.max(gameState.stats.maxRally, gameState.rally.rallyHits);
 
-  if (
-    gameState.ball.lastHitter === winnerSide &&
-    ['straight', 'sharp', 'lob', 'feint', 'jump_serve'].includes(gameState.ball.lastShotType)
-  ) {
-    gameState.stats.spikeWinners += 1;
+  if (gameState.ball.lastHitter === winnerSide) {
+    if (gameState.ball.lastShotType === 'block_kill') {
+      gameState.stats.blockWinners += 1;
+    } else if (['straight', 'sharp', 'lob', 'feint', 'jump_serve'].includes(gameState.ball.lastShotType)) {
+      gameState.stats.spikeWinners += 1;
+    }
   }
 
-  // Service Ace detection!
+  // Winning team celebrates with joyous fist-pumps!
+  const winningTeam = winnerSide === 'left' ? gameState.leftTeam : gameState.rightTeam;
+  winningTeam.forEach((p) => {
+    p.state = 'celebrate';
+    p.expression = 'happy';
+  });
+
   const isAce =
     reason === 'floor' &&
-    gameState.rally.serverSide === winnerSide &&
-    gameState.rally.touchSide === null;
+    prevServerSide === winnerSide &&
+    gameState.rally.touchSide === null &&
+    gameState.ball.lastShotType !== 'block_kill';
 
-  const pointLabel = winnerSide === 'left' ? '1P POINT!!' : (gameState.mode === 'cpu' ? 'CPU POINT!' : '2P POINT!!');
+  const isShutoutPoint = gameState.ball.lastShotType === 'block_kill' && gameState.ball.lastHitter === winnerSide;
+
+  const pointLabel =
+    winnerSide === 'left' ? '1P POINT!!' : gameState.mode === 'cpu' ? 'CPU POINT!' : '2P POINT!!';
+
   effects.spawnCallout(
     WORLD.NET_X,
-    245,
-    isAce ? 'サービスエース!!' : pointLabel,
-    isAce ? 'SERVICE ACE!!' : `RALLY ${gameState.rally.rallyHits}`,
+    240,
+    isAce ? 'サービスエース!!' : isShutoutPoint ? 'ブロック決定!!' : pointLabel,
+    isAce ? 'SERVICE ACE!!' : isShutoutPoint ? 'SHUT OUT POINT!!' : `RALLY ${gameState.rally.rallyHits}`,
     winColor
   );
 
-  effects.triggerCrowdCheer(1.6);
+  effects.flashLedBanner(isAce ? 'SERVICE ACE!!' : isShutoutPoint ? 'SHUT OUT BLOCK!!' : pointLabel, winColor, 2.2);
+  effects.triggerCrowdCheer(1.8);
   if (!isSilentDemo) {
     sound.playCrowdCheer();
     setTimeout(() => sound.playWhistle(false), 140);
   }
 
+  // Rotate server slot on side-out in 2v2!
+  let nextSlot = 0;
+  if (gameState.teamSize === 2) {
+    if (winnerSide !== prevServerSide) {
+      if (winnerSide === 'left') {
+        gameState.rally.leftServeRot = (gameState.rally.leftServeRot + 1) % 2;
+        nextSlot = gameState.rally.leftServeRot;
+      } else {
+        gameState.rally.rightServeRot = (gameState.rally.rightServeRot + 1) % 2;
+        nextSlot = gameState.rally.rightServeRot;
+      }
+    } else {
+      nextSlot = winnerSide === 'left' ? gameState.rally.leftServeRot : gameState.rally.rightServeRot;
+    }
+  }
+
+  const climaxText = isMatchPointState();
+  sound.setClimaxMode(Boolean(climaxText));
   updateHud();
 
   const matchWinner = checkMatchWinner();
-  if (matchWinner) {
-    gameState.phase = 'POINT_PAUSE';
-    gameState.rally.pointTimer = 1.35;
-    gameState.matchWinner = matchWinner;
-  } else {
-    gameState.phase = 'POINT_PAUSE';
-    gameState.rally.pointTimer = 1.25;
-    gameState.matchWinner = null;
-    gameState.nextServer = winnerSide;
+  gameState.phase = 'POINT_PAUSE';
+  gameState.rally.pointTimer = 1.35;
+  gameState.matchWinner = matchWinner;
+  gameState.nextServer = winnerSide;
+  gameState.nextServerSlot = nextSlot;
 
-    // Show dramatic DEUCE or MATCH POINT callout!
-    const alertText = isMatchPointState();
-    if (alertText) {
-      setTimeout(() => {
-        if (gameState.phase === 'POINT_PAUSE' || gameState.phase === 'SERVE') {
-          effects.spawnCallout(WORLD.NET_X, 185, alertText, 'CLIMAX', '#ffb703');
-        }
-      }, 420);
-    }
+  if (!matchWinner && climaxText) {
+    effects.setCommentary(`会場のボルテージは最高潮！！${climaxText}`, '#ffb703', 2.5);
+    setTimeout(() => {
+      if (gameState.phase === 'POINT_PAUSE' || gameState.phase === 'SERVE') {
+        effects.spawnCallout(WORLD.NET_X, 180, climaxText, 'CLIMAX!!', '#ffb703');
+      }
+    }, 420);
   }
+}
+
+function getTeamDisplayName(team) {
+  return team.map((p) => p.char.shortName).join(' ＆ ');
 }
 
 function showMatchOverModal(winnerSide) {
   gameState.phase = 'MATCH_OVER';
+  sound.stopBgm();
   sound.playWhistle(true);
+  sound.playCrowdCheer();
 
-  const winnerName =
+  const teamNames =
     winnerSide === 'left'
-      ? `1P (${gameState.leftPlayer.char.name}) 勝利!!`
+      ? getTeamDisplayName(gameState.leftTeam)
+      : getTeamDisplayName(gameState.rightTeam);
+
+  const winnerTitle =
+    winnerSide === 'left'
+      ? `1P (${teamNames}) 勝利!!`
       : gameState.mode === 'cpu'
-        ? `CPU (${gameState.rightPlayer.char.name}) 勝利!`
-        : `2P (${gameState.rightPlayer.char.name}) 勝利!!`;
+        ? `CPU (${teamNames}) 勝利!`
+        : `2P (${teamNames}) 勝利!!`;
 
   const bannerEl = document.getElementById('result-winner-text');
-  bannerEl.textContent = winnerName;
+  bannerEl.textContent = winnerTitle;
   bannerEl.style.color = winnerSide === 'left' ? 'var(--team-1p)' : 'var(--team-2p)';
 
   document.getElementById('result-score-text').textContent =
@@ -588,7 +947,9 @@ function showMatchOverModal(winnerSide) {
   document.getElementById('result-stat-rally').textContent =
     `最長ラリー: ${gameState.stats.maxRally}回`;
   document.getElementById('result-stat-spikes').textContent =
-    `強打・技あり決定: ${gameState.stats.spikeWinners}本`;
+    `強打決定: ${gameState.stats.spikeWinners}本`;
+  document.getElementById('result-stat-blocks').textContent =
+    `ブロック決定: ${gameState.stats.blockWinners}本`;
 
   document.getElementById('result-overlay').classList.remove('is-hidden');
   syncTouchDockModalState();
@@ -598,7 +959,7 @@ function showMatchOverModal(winnerSide) {
 // Main Simulation Step
 // ============================================================================
 function stepSimulation(dt) {
-  // Update spring net oscillation
+  // Spring net physics
   gameState.net.bendVel += -gameState.net.bendX * 210 * dt;
   gameState.net.bendVel *= Math.pow(0.05, dt);
   gameState.net.bendX += gameState.net.bendVel * dt;
@@ -608,7 +969,6 @@ function stepSimulation(dt) {
     return;
   }
 
-  // Hit-stop pauses physics for crisp anime impact frames!
   const frozenByHitStop = effects.update(dt);
   if (frozenByHitStop) {
     clearFrameInputEdges();
@@ -619,7 +979,6 @@ function stepSimulation(dt) {
   const callbacks = buildPhysicsCallbacks(isDemo);
 
   if (gameState.phase === 'POINT_PAUSE') {
-    // Let ball bounce gently & players settle during point celebration
     gameState.ball.vy += WORLD.BALL_GRAVITY * dt;
     gameState.ball.x += gameState.ball.vx * 0.4 * dt;
     gameState.ball.y += gameState.ball.vy * dt;
@@ -629,125 +988,147 @@ function stepSimulation(dt) {
       gameState.ball.vx *= 0.7;
     }
 
-    const neutralInput = { moveX: 0, aimY: 0, jumpJustPressed: false, attackJustPressed: false };
-    updatePlayer(gameState.leftPlayer, neutralInput, dt, false, null);
-    updatePlayer(gameState.rightPlayer, neutralInput, dt, false, null);
+    const neutral = { moveX: 0, aimY: 0, jumpJustPressed: false, attackJustPressed: false };
+    gameState.leftTeam.forEach((p) => updatePlayer(p, neutral, dt, false, gameState.ball, gameState.rally, null));
+    gameState.rightTeam.forEach((p) => updatePlayer(p, neutral, dt, false, gameState.ball, gameState.rally, null));
 
     gameState.rally.pointTimer -= dt;
     if (gameState.rally.pointTimer <= 0) {
       if (gameState.matchWinner) {
         showMatchOverModal(gameState.matchWinner);
       } else {
-        prepareNextServe(gameState.nextServer);
+        prepareNextServe(gameState.nextServer, gameState.nextServerSlot);
       }
     }
     clearFrameInputEdges();
     return;
   }
 
-  // Determine effective phase for AI ('SERVE' or 'RALLY')
   const simPhase = isDemo
     ? (gameState.ball.heldBy || gameState.ball.serveTossed ? 'SERVE' : 'RALLY')
     : gameState.phase;
 
-  // Gather Left & Right Player Inputs
-  let leftInput;
-  let rightInput;
+  // Compute Inputs for Left & Right Teams
+  let leftInputs = [];
+  let rightInputs = [];
 
   if (isDemo) {
-    // Mirror coordinates temporarily for Left Demo CPU brain or run symmetric logic
-    leftInput = computeDemoLeftCpuInput(gameState.leftPlayer, gameState.rightPlayer, gameState.ball, gameState.rally, simPhase, dt);
-    rightInput = computeCpuInput(
-      gameState.rightPlayer,
-      gameState.leftPlayer,
+    leftInputs = computeCpuTeamInputs(
+      gameState.leftTeam,
+      gameState.rightTeam,
       gameState.ball,
       gameState.rally,
       simPhase,
-      gameState.cpuRightBrain,
+      gameState.leftDemoBrains,
+      dt
+    );
+    rightInputs = computeCpuTeamInputs(
+      gameState.rightTeam,
+      gameState.leftTeam,
+      gameState.ball,
+      gameState.rally,
+      simPhase,
+      gameState.rightCpuBrains,
       dt
     );
   } else {
-    leftInput = readPlayer1Input(gameState.mode === '2p');
-    rightInput =
-      gameState.mode === '2p'
-        ? readPlayer2Input()
-        : computeCpuInput(
-            gameState.rightPlayer,
-            gameState.leftPlayer,
+    // Left Team: Slot 0 = 1P Human, Slot 1 (if 2v2) = Smart Partner AI!
+    const p1Input = readPlayer1Input(gameState.mode === '2p');
+    leftInputs.push(p1Input);
+    if (gameState.leftTeam.length > 1) {
+      leftInputs.push(
+        computePartnerInput(
+          gameState.leftTeam[1],
+          gameState.leftTeam[0],
+          gameState.rightTeam,
+          gameState.ball,
+          gameState.rally,
+          simPhase,
+          gameState.leftPartnerBrain,
+          dt
+        )
+      );
+    }
+
+    // Right Team: CPU Team OR 2P Human + Partner AI
+    if (gameState.mode === '2p') {
+      const p2Input = readPlayer2Input();
+      rightInputs.push(p2Input);
+      if (gameState.rightTeam.length > 1) {
+        rightInputs.push(
+          computePartnerInput(
+            gameState.rightTeam[1],
+            gameState.rightTeam[0],
+            gameState.leftTeam,
             gameState.ball,
             gameState.rally,
             simPhase,
-            gameState.cpuRightBrain,
+            gameState.rightPartnerBrain,
             dt
-          );
-  }
-
-  const leftHoldingServe = gameState.ball.heldBy === 'left';
-  const rightHoldingServe = gameState.ball.heldBy === 'right';
-
-  updatePlayer(gameState.leftPlayer, leftInput, dt, leftHoldingServe, callbacks);
-  updatePlayer(gameState.rightPlayer, rightInput, dt, rightHoldingServe, callbacks);
-
-  // Serve Holding & Launch Check
-  if (simPhase === 'SERVE') {
-    if (leftHoldingServe) {
-      const started = handleServeState(gameState.leftPlayer, leftInput, gameState.ball, callbacks);
-      if (started && !isDemo) gameState.phase = 'RALLY';
-    } else if (rightHoldingServe) {
-      const started = handleServeState(gameState.rightPlayer, rightInput, gameState.ball, callbacks);
-      if (started && !isDemo) gameState.phase = 'RALLY';
+          )
+        );
+      }
+    } else {
+      rightInputs = computeCpuTeamInputs(
+        gameState.rightTeam,
+        gameState.leftTeam,
+        gameState.ball,
+        gameState.rally,
+        simPhase,
+        gameState.rightCpuBrains,
+        dt
+      );
     }
   }
 
-  // Ball flight & Player-Ball collisions
+  // Update all athletes
+  gameState.leftTeam.forEach((p, idx) => {
+    const holding = gameState.ball.heldBy === 'left' && gameState.ball.holderId === p.id;
+    updatePlayer(p, leftInputs[idx], dt, holding, gameState.ball, gameState.rally, callbacks);
+  });
+
+  gameState.rightTeam.forEach((p, idx) => {
+    const holding = gameState.ball.heldBy === 'right' && gameState.ball.holderId === p.id;
+    updatePlayer(p, rightInputs[idx], dt, holding, gameState.ball, gameState.rally, callbacks);
+  });
+
+  // Handle Serve Hold & Launch
+  if (simPhase === 'SERVE' && gameState.ball.heldBy) {
+    const servingTeam = gameState.ball.heldBy === 'left' ? gameState.leftTeam : gameState.rightTeam;
+    const servingInputs = gameState.ball.heldBy === 'left' ? leftInputs : rightInputs;
+    servingTeam.forEach((p, idx) => {
+      if (gameState.ball.holderId === p.id) {
+        const started = handleServeState(p, servingInputs[idx], gameState.ball, gameState.rally, callbacks);
+        if (started && !isDemo) gameState.phase = 'RALLY';
+      }
+    });
+  }
+
+  // Ball Flight, Net Block Wall & Team Contacts
   if (!gameState.ball.heldBy) {
     const prevServeTossed = gameState.ball.serveTossed;
-    const hitLeft = resolvePlayerBallContact(gameState.leftPlayer, gameState.ball, gameState.rally, callbacks);
-    const hitRight = resolvePlayerBallContact(gameState.rightPlayer, gameState.ball, gameState.rally, callbacks);
+
+    // 1) Check Net Block Wall first!
+    const allPlayers = [...gameState.leftTeam, ...gameState.rightTeam];
+    resolveNetBlock(allPlayers, gameState.ball, gameState.rally, callbacks);
+
+    // 2) Check Team Contacts (Receive / Pinpoint Setter Toss / 4-Way Spike / Dive)
+    const hitLeft = resolveTeamBallContacts(gameState.leftTeam, gameState.ball, gameState.rally, callbacks);
+    const hitRight = resolveTeamBallContacts(gameState.rightTeam, gameState.ball, gameState.rally, callbacks);
 
     if (prevServeTossed && (hitLeft || hitRight) && !isDemo && gameState.phase === 'SERVE') {
       gameState.phase = 'RALLY';
     }
 
-    const landedSide = updateBallPhysics(gameState.ball, dt, gameState.net, callbacks);
+    const landedSide = updateBallPhysics(gameState.ball, dt, gameState.net, gameState.rally, callbacks);
     if (landedSide) {
       const winner = landedSide === 'left' ? 'right' : 'left';
       awardPoint(winner, 'floor', isDemo);
     }
   }
 
+  updateDynamicTouchLabels();
   clearFrameInputEdges();
-}
-
-/**
- * Lightweight mirrored AI for Left player during Title Screen Attract Demo
- */
-function computeDemoLeftCpuInput(leftP, rightP, ball, rally, simPhase, dt) {
-  const input = { moveX: 0, aimY: 0, jumpJustPressed: false, attackJustPressed: false, speedScale: 0.95 };
-  if (simPhase === 'SERVE') {
-    if (ball.heldBy === 'left') {
-      leftP._demoTimer = (leftP._demoTimer ?? 0.6) - dt;
-      if (leftP._demoTimer <= 0) {
-        leftP._demoTimer = 0.7;
-        input.attackJustPressed = true;
-      }
-    }
-    return input;
-  }
-
-  const targetX = ball.x < WORLD.NET_X + 40 ? Math.max(90, Math.min(WORLD.NET_X - 55, ball.x - 16)) : 285;
-  if (Math.abs(targetX - leftP.x) > 16) input.moveX = Math.sign(targetX - leftP.x);
-
-  const touchesLeft = rally.touchSide === 'left' ? rally.touchCount : 0;
-  if (leftP.onGround && touchesLeft >= 1 && ball.x < WORLD.NET_X - 30 && Math.abs(ball.x - leftP.x) < 85 && ball.y < 470 && ball.vy > -140) {
-    input.jumpJustPressed = true;
-  }
-  if (!leftP.onGround && Math.hypot(ball.x - leftP.x, ball.y - (leftP.feetY - 68)) < 84) {
-    input.moveX = 1;
-    input.aimY = rightP.x > WORLD.NET_X + 350 ? 1 : 0;
-    input.attackJustPressed = true;
-  }
-  return input;
 }
 
 // ============================================================================
@@ -777,6 +1158,37 @@ function hideAllOverlays() {
   document.getElementById('pause-overlay').classList.add('is-hidden');
   document.getElementById('result-overlay').classList.add('is-hidden');
   syncTouchDockModalState();
+}
+
+function syncPartnerButtons() {
+  const btn1P = document.getElementById('btn-partner-1p');
+  const btn2P = document.getElementById('btn-partner-2p');
+  const is2v2 = config.teamSize === 2;
+
+  btn1P.classList.toggle('is-hidden', !is2v2);
+  btn2P.classList.toggle('is-hidden', !is2v2);
+
+  if (is2v2) {
+    const p1Partner = getPartnerCharacter(config.char1P, config.partner1P);
+    config.partner1P = p1Partner.id;
+    btn1P.textContent = `相棒: ${p1Partner.shortName} ↻`;
+
+    const p2Partner = getPartnerCharacter(config.char2P, config.partner2P);
+    config.partner2P = p2Partner.id;
+    btn2P.textContent = `相棒: ${p2Partner.shortName} ↻`;
+  }
+}
+
+function cyclePartner(side) {
+  const mainId = side === '1p' ? config.char1P : config.char2P;
+  const currentPartnerId = side === '1p' ? config.partner1P : config.partner2P;
+  const candidates = CHARACTERS.filter((c) => c.id !== mainId);
+  const idx = candidates.findIndex((c) => c.id === currentPartnerId);
+  const next = candidates[(idx + 1) % candidates.length];
+  if (side === '1p') config.partner1P = next.id;
+  else config.partner2P = next.id;
+  syncPartnerButtons();
+  if (gameState.phase === 'DEMO') buildTeams(true);
 }
 
 function renderCharacterCards() {
@@ -826,14 +1238,14 @@ function renderCharacterCards() {
         sound.playUiClick();
         if (is1P) {
           config.char1P = char.id;
+          if (config.partner1P === char.id) config.partner1P = char.defaultPartnerId;
         } else {
           config.char2P = char.id;
+          if (config.partner2P === char.id) config.partner2P = char.defaultPartnerId;
         }
+        syncPartnerButtons();
         renderCharacterCards();
-        if (gameState.phase === 'DEMO') {
-          gameState.leftPlayer.char = getCharacterById(config.char1P);
-          gameState.rightPlayer.char = getCharacterById(config.char2P);
-        }
+        if (gameState.phase === 'DEMO') buildTeams(true);
       });
 
       return btn;
@@ -845,13 +1257,15 @@ function renderCharacterCards() {
 
   document.getElementById('summary-1p').textContent = getCharacterById(config.char1P).summary;
   document.getElementById('summary-2p').textContent = getCharacterById(config.char2P).summary;
+  syncPartnerButtons();
 }
 
 function updateHud() {
-  document.getElementById('hud-1p-name').textContent = gameState.leftPlayer.char.name;
-  document.getElementById('hud-2p-name').textContent = gameState.rightPlayer.char.name;
+  document.getElementById('hud-1p-badge').textContent = gameState.teamSize === 2 ? '1P TEAM' : '1P';
+  document.getElementById('hud-1p-name').textContent = getTeamDisplayName(gameState.leftTeam);
+  document.getElementById('hud-2p-name').textContent = getTeamDisplayName(gameState.rightTeam);
   document.getElementById('hud-2p-badge').textContent =
-    gameState.mode === 'cpu' ? `CPU (${CPU_PRESETS[config.difficulty].label})` : '2P';
+    gameState.mode === 'cpu' ? `CPU (${CPU_PRESETS[config.difficulty].label})` : (gameState.teamSize === 2 ? '2P TEAM' : '2P');
 
   document.getElementById('hud-1p-score').textContent = String(gameState.scores.left);
   document.getElementById('hud-2p-score').textContent = String(gameState.scores.right);
@@ -884,10 +1298,12 @@ function togglePauseMenu() {
   if (gameState.phase === 'PAUSED') {
     pauseEl.classList.add('is-hidden');
     gameState.phase = gameState.previousPhaseBeforePause;
+    sound.startBgm();
   } else {
     gameState.previousPhaseBeforePause = gameState.phase;
     gameState.phase = 'PAUSED';
     pauseEl.classList.remove('is-hidden');
+    sound.stopBgm();
   }
   syncTouchDockModalState();
 }
@@ -901,7 +1317,28 @@ function openSetupOverlay() {
 }
 
 function wireUiEvents() {
-  // Mode Toggle (1P vs CPU / 1P vs 2P)
+  // Team Size Toggle (2v2 Combo / 1v1 Single)
+  document.querySelectorAll('[data-teamsize]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      config.teamSize = Number(btn.getAttribute('data-teamsize'));
+      document.querySelectorAll('[data-teamsize]').forEach((b) => b.classList.toggle('is-selected', b === btn));
+      syncPartnerButtons();
+      if (gameState.phase === 'DEMO') initDemoMatch();
+    });
+  });
+
+  // Partner Cyclers
+  document.getElementById('btn-partner-1p').addEventListener('click', () => {
+    sound.playUiClick();
+    cyclePartner('1p');
+  });
+  document.getElementById('btn-partner-2p').addEventListener('click', () => {
+    sound.playUiClick();
+    cyclePartner('2p');
+  });
+
+  // Mode Toggle (vs CPU / vs 2P)
   document.querySelectorAll('[data-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       sound.playUiClick();
@@ -911,21 +1348,7 @@ function wireUiEvents() {
       const isCpu = config.mode === 'cpu';
       document.getElementById('cpu-diff-block').style.opacity = isCpu ? '1' : '0.38';
       document.getElementById('cpu-diff-block').style.pointerEvents = isCpu ? 'auto' : 'none';
-      document.getElementById('roster-2p-label').textContent = isCpu ? 'CPU (右コート)' : '2P (右コート)';
-
-      const hintEl = document.getElementById('setup-controls-hint');
-      if (isCpu) {
-        hintEl.innerHTML = `
-          <span><kbd class="kbd-chip">A/D</kbd><kbd class="kbd-chip">←/→</kbd>移動</span>
-          <span><kbd class="kbd-chip">W</kbd><kbd class="kbd-chip">↑</kbd>ジャンプ</span>
-          <span><kbd class="kbd-chip">Space</kbd><kbd class="kbd-chip">F</kbd><kbd class="kbd-chip">Enter</kbd>空中で強打＋方向打ち分け / 地上でダイブ</span>
-        `;
-      } else {
-        hintEl.innerHTML = `
-          <span><strong>1P:</strong> <kbd class="kbd-chip">A/D</kbd>移動 <kbd class="kbd-chip">W</kbd>跳 <kbd class="kbd-chip">S</kbd>鋭角 <kbd class="kbd-chip">F/Space</kbd>強打</span>
-          <span><strong>2P:</strong> <kbd class="kbd-chip">←/→</kbd>移動 <kbd class="kbd-chip">↑</kbd>跳 <kbd class="kbd-chip">↓</kbd>鋭角 <kbd class="kbd-chip">Enter</kbd>強打</span>
-        `;
-      }
+      document.getElementById('roster-2p-label').textContent = isCpu ? 'CPU エース (右コート)' : '2P 操作エース (右コート)';
     });
   });
 
@@ -956,7 +1379,7 @@ function wireUiEvents() {
     deuceBtn.textContent = config.deuceEnabled ? 'デュースON' : 'デュースOFF';
   });
 
-  // Start / Rematch / Navigation Buttons
+  // Start / Rematch / Navigation
   document.getElementById('btn-start-match').addEventListener('click', startNewMatch);
   document.getElementById('btn-rematch').addEventListener('click', startNewMatch);
   document.getElementById('btn-restart-quick').addEventListener('click', startNewMatch);
@@ -1002,16 +1425,25 @@ function wireUiEvents() {
     syncTouchDockModalState();
   });
 
-  // Sound Mute Toggle
+  // BGM Toggle
+  const bgmBtn = document.getElementById('btn-bgm-toggle');
+  bgmBtn.addEventListener('click', () => {
+    const enabled = sound.toggleBgm();
+    bgmBtn.textContent = enabled ? 'BGM ON' : 'BGM OFF';
+    bgmBtn.classList.toggle('is-active', enabled);
+    sound.playUiClick();
+  });
+
+  // Master SFX / Sound Toggle
   const soundBtn = document.getElementById('btn-sound-toggle');
   soundBtn.addEventListener('click', () => {
     const muted = sound.toggleMute();
-    soundBtn.textContent = muted ? '音 OFF' : '音 ON';
+    soundBtn.textContent = muted ? '効果音 OFF' : '効果音 ON';
     soundBtn.classList.toggle('is-active', !muted);
     if (!muted) sound.playUiClick();
   });
 
-  // Touch Controller Dock Toggle (auto-enabled on iPhone / iPad / Android touch devices)
+  // Touch Controller Dock Toggle
   const touchDock = document.getElementById('touch-dock');
   const touchToggleBtn = document.getElementById('btn-touch-toggle');
   const isTouchDevice =
@@ -1036,7 +1468,7 @@ function wireUiEvents() {
 }
 
 // ============================================================================
-// Bootstrapping & Fixed-Substep Animation Loop
+// Bootstrapping & Fixed-Substep 120Hz Physics Loop
 // ============================================================================
 renderCharacterCards();
 wireUiEvents();
@@ -1049,7 +1481,6 @@ function gameLoop(now) {
   const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
 
-  // Sub-step physics at <= 1/120s for rock-solid high-speed spike & net tape collision!
   const subSteps = 2;
   const subDt = rawDt / subSteps;
   for (let i = 0; i < subSteps; i++) {
