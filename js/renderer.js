@@ -235,13 +235,13 @@ export class ArenaRenderer {
       ctx.stroke();
     }
 
-    // Main Inner Court Trapezoid (Pro Vermilion-Terracotta)
+    // Main Inner Court Trapezoid (Aligned so at FLOOR_Y=632, baselines sit at COURT_LEFT=104 and COURT_RIGHT=1176!)
     const topY = 530;
     const botY = 670;
-    const topLeft = 108;
-    const topRight = WORLD.WIDTH - 108;
-    const botLeft = 34;
-    const botRight = WORLD.WIDTH - 34;
+    const topLeft = 148;
+    const topRight = WORLD.WIDTH - 148;
+    const botLeft = 88;
+    const botRight = WORLD.WIDTH - 88;
 
     const courtGrad = ctx.createLinearGradient(0, topY, 0, botY);
     courtGrad.addColorStop(0, '#c84825');

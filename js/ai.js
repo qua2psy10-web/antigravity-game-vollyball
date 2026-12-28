@@ -39,16 +39,8 @@ function predictBallTrajectory(ball, targetY) {
     y += vy * step;
     elapsed += step;
 
-    if (x - ball.radius < WORLD.WALL_LEFT) {
-      x = WORLD.WALL_LEFT + ball.radius;
-      vx = Math.abs(vx) * 0.76;
-    } else if (x + ball.radius > WORLD.WALL_RIGHT) {
-      x = WORLD.WALL_RIGHT - ball.radius;
-      vx = -Math.abs(vx) * 0.76;
-    }
-
     if (y > WORLD.NET_TOP_Y && Math.abs(x - WORLD.NET_X) < ball.radius + WORLD.NET_HALF_WIDTH) {
-      vx = -vx * 0.45;
+      vx = -vx * 0.44;
     }
 
     if (vy > 0 && y >= targetY) {
@@ -66,19 +58,22 @@ function isOnSide(x, side, margin = 0) {
   return side === 'left' ? x < WORLD.NET_X - margin : x > WORLD.NET_X + margin;
 }
 
-function clampToSide(x, side) {
+function clampToSide(x, side, allowFreeZone = false) {
+  const outerL = allowFreeZone ? WORLD.WALL_LEFT + 40 : WORLD.COURT_LEFT - 10;
+  const outerR = allowFreeZone ? WORLD.WALL_RIGHT - 40 : WORLD.COURT_RIGHT + 10;
   return side === 'left'
-    ? Math.max(WORLD.WALL_LEFT + 44, Math.min(WORLD.NET_X - 48, x))
-    : Math.max(WORLD.NET_X + 48, Math.min(WORLD.WALL_RIGHT - 44, x));
+    ? Math.max(outerL, Math.min(WORLD.NET_X - 48, x))
+    : Math.max(WORLD.NET_X + 48, Math.min(outerR, x));
+}
+
+function isClearlyOutOnSide(floorX, side, margin = 26) {
+  return side === 'left'
+    ? floorX < WORLD.COURT_LEFT - margin
+    : floorX > WORLD.COURT_RIGHT + margin;
 }
 
 /**
  * Computes smart AI input for a human player's 2v2 Partner (Setter / Libero / Support Attacker)!
- * Prioritizes:
- *  - Covering the opposite court zone from the human player (backcourt defense if human blocks at net!)
- *  - Receiving 1st ball if closer than human
- *  - Sprinting to deliver a pinpoint 2nd-touch Setter Toss to the human player!
- *  - Spiking/clearing 3rd touch only if human cannot reach it
  */
 export function computePartnerInput(partner, humanTeammate, opponents, ball, rallyState, phaseName, brain, dt) {
   const side = partner.side;
@@ -88,7 +83,7 @@ export function computePartnerInput(partner, humanTeammate, opponents, ball, ral
 
   if (brain.blockCooldown > 0) brain.blockCooldown = Math.max(0, brain.blockCooldown - dt);
 
-  // 1) Serve Phase (if partner's turn to serve in rotation!)
+  // 1) Serve Phase
   if (phaseName === 'SERVE') {
     if (ball.heldBy === side && ball.holderId === partner.id) {
       brain.serveWaitTimer -= dt;
@@ -99,7 +94,6 @@ export function computePartnerInput(partner, humanTeammate, opponents, ball, ral
       return input;
     }
 
-    // Stand ready at front-setter position without crowding server
     const readyX = isLeft ? WORLD.NET_X - 205 : WORLD.NET_X + 205;
     if (Math.abs(partner.x - readyX) > 16) input.moveX = Math.sign(readyX - partner.x);
     return input;
@@ -107,24 +101,29 @@ export function computePartnerInput(partner, humanTeammate, opponents, ball, ral
 
   if (phaseName !== 'RALLY') return input;
 
+  // Never chase our own team's outgoing serve!
+  if (ball.isServe && rallyState.serverSide === side) {
+    const readyX = isLeft ? WORLD.NET_X - 205 : WORLD.NET_X + 205;
+    if (Math.abs(partner.x - readyX) > 18) input.moveX = Math.sign(readyX - partner.x);
+    return input;
+  }
+
   const pred = predictBallTrajectory(ball, WORLD.FLOOR_Y - 76);
+  const floorPred = predictBallTrajectory(ball, WORLD.FLOOR_Y - WORLD.BALL_RADIUS);
   const ballHeadingOurSide = isOnSide(pred.x, side, -15) || isOnSide(ball.x, side, 15);
   const ourTouches = rallyState.touchSide === side ? rallyState.touchCount : 0;
 
-  // When ball is on opponent's side: Smart Complementary Defense & Block Support!
   if (!ballHeadingOurSide) {
     const humanNearNet = Math.abs(humanTeammate.x - WORLD.NET_X) < 210;
-    // If human rushes the net to block, Partner covers deep backcourt! If human stays deep, Partner guards front-mid!
     const complementaryX = humanNearNet
-      ? (isLeft ? 225 : WORLD.WIDTH - 225)
+      ? (isLeft ? 235 : WORLD.WIDTH - 235)
       : (isLeft ? WORLD.NET_X - 165 : WORLD.NET_X + 165);
 
     if (Math.abs(partner.x - complementaryX) > 18) {
       input.moveX = Math.sign(complementaryX - partner.x);
     }
 
-    // If human stays back and opponent jumps near net to spike, Partner can step up and jump-block!
-    if (!humanNearNet && partner.onGround && brain.blockCooldown <= 0) {
+    if (!humanNearNet && !ball.isServe && partner.onGround && brain.blockCooldown <= 0) {
       const oppSpikerNearNet = opponents.some(
         (opp) => !opp.onGround && Math.abs(opp.x - WORLD.NET_X) < 220 && Math.hypot(ball.x - opp.x, ball.y - (opp.feetY - 65)) < 120
       );
@@ -136,28 +135,32 @@ export function computePartnerInput(partner, humanTeammate, opponents, ball, ral
     return input;
   }
 
-  // Ball IS on/coming to our side!
-  const landingX = clampToSide(pred.x, side);
-  const distPartner = Math.abs(landingX - partner.x);
-  const distHuman = Math.abs(landingX - humanTeammate.x);
-
-  // Case A: 1st Touch (Incoming opponent shot / serve / one-touch)
+  // Case A: 1st Touch (Incoming opponent shot / serve)
   if (ourTouches === 0) {
-    // Take the 1st ball if Partner is closer OR human is airborne/recovering at the net!
+    // Smart leave! If opponent's untouched serve/spike is clearly sailing OUT past baseline, don't touch it!
+    if (ball.lastHitter !== side && isClearlyOutOnSide(floorPred.x, side, 28)) {
+      const safeInsideX = isLeft ? WORLD.COURT_LEFT + 70 : WORLD.COURT_RIGHT - 70;
+      if (Math.abs(partner.x - safeInsideX) > 20) input.moveX = Math.sign(safeInsideX - partner.x);
+      return input;
+    }
+
+    const landingX = clampToSide(pred.x, side, false);
+    const distPartner = Math.abs(landingX - partner.x);
+    const distHuman = Math.abs(landingX - humanTeammate.x);
     const humanBusyAtNet = !humanTeammate.onGround || humanTeammate.state === 'dive' || humanTeammate.state === 'recover';
+
     if (distPartner <= distHuman + 45 || humanBusyAtNet) {
       if (Math.abs(landingX - partner.x) > 12) {
         input.moveX = Math.sign(landingX - partner.x);
       }
 
-      // Heroic Partner Diving Save on tough low balls!
-      const floorPred = predictBallTrajectory(ball, WORLD.FLOOR_Y - WORLD.BALL_RADIUS - 8);
       const walkReach = partner.char.moveSpeed * floorPred.time + 34;
       if (
         partner.onGround &&
         partner.state !== 'dive' &&
         partner.state !== 'recover' &&
         isOnSide(floorPred.x, side, 8) &&
+        !isClearlyOutOnSide(floorPred.x, side, 10) &&
         ball.vy > 140 &&
         floorPred.time < 0.36 &&
         Math.abs(floorPred.x - partner.x) > walkReach * 0.82 &&
@@ -167,7 +170,6 @@ export function computePartnerInput(partner, humanTeammate, opponents, ball, ral
         input.attackJustPressed = true;
       }
     } else {
-      // Human is taking the 1st receive -> Partner immediately transitions toward Setter Zone near net!
       const setterSpotX = isLeft ? WORLD.NET_X - 165 : WORLD.NET_X + 165;
       if (Math.abs(setterSpotX - partner.x) > 16) {
         input.moveX = Math.sign(setterSpotX - partner.x);
@@ -175,6 +177,9 @@ export function computePartnerInput(partner, humanTeammate, opponents, ball, ral
     }
     return input;
   }
+
+  // Our team already touched it — chase even into the free zone!
+  const landingX = clampToSide(pred.x, side, true);
 
   // Case B: 2nd Touch -> PINPOINT SETTER DUTY!
   if (ourTouches === 1) {
@@ -300,11 +305,15 @@ function computeSingleCpuMemberInput(cpuPlayer, idx, myTeam, opponentTeam, ball,
       return input;
     }
 
-    if (ball.serveTossed && rallyState.serverSide === side && (!teammate || idx === rallyState.serverSlot)) {
-      const dx = ball.x - cpuPlayer.x;
-      if (Math.abs(dx) > 14) input.moveX = Math.sign(dx);
+    if (ball.serveTossed && rallyState.serverSide === side && ball.holderId === cpuPlayer.id) {
+      const dx = ball.x - (cpuPlayer.x + forward * 14);
+      if (Math.abs(dx) > 12) input.moveX = Math.sign(dx);
       if (cpuPlayer.onGround && ball.vy > -260) input.jumpJustPressed = true;
-      if (!cpuPlayer.onGround && Math.hypot(ball.x - cpuPlayer.x, ball.y - (cpuPlayer.feetY - 68)) < 84) {
+      if (
+        !cpuPlayer.onGround &&
+        ball.vy > -420 &&
+        Math.hypot(ball.x - (cpuPlayer.x + forward * 14), ball.y - (cpuPlayer.feetY - 70)) < 72
+      ) {
         input.attackJustPressed = true;
         input.aimY = 0;
       }
@@ -324,6 +333,18 @@ function computeSingleCpuMemberInput(cpuPlayer, idx, myTeam, opponentTeam, ball,
   }
 
   if (phaseName !== 'RALLY') return input;
+
+  // Never chase our own team's outgoing serve!
+  if (ball.isServe && rallyState.serverSide === side) {
+    const isFront = myTeam.length > 1 && idx === 1;
+    const readyX = isFront
+      ? (isLeft ? WORLD.NET_X - 88 : WORLD.NET_X + 88)
+      : (isLeft ? 245 : WORLD.WIDTH - 245);
+    if (Math.abs(cpuPlayer.x - readyX) > 18) {
+      input.moveX = Math.sign(readyX - cpuPlayer.x);
+    }
+    return input;
+  }
 
   // Periodic trajectory refresh
   brain.reactionTimer -= dt;
@@ -348,13 +369,15 @@ function computeSingleCpuMemberInput(cpuPlayer, idx, myTeam, opponentTeam, ball,
         input.moveX = Math.sign(blockStandX - cpuPlayer.x);
       }
 
-      // Detect opponent spiker jumping near net!
-      const imminentNetSpike = opponentTeam.some(
-        (opp) =>
-          !opp.onGround &&
-          Math.abs(opp.x - WORLD.NET_X) < 250 &&
-          Math.hypot(ball.x - opp.x, ball.y - (opp.feetY - 68)) < 135
-      );
+      // Detect opponent spiker jumping near net! (Official rule: cannot block an opponent's serve)
+      const imminentNetSpike =
+        !ball.isServe &&
+        opponentTeam.some(
+          (opp) =>
+            !opp.onGround &&
+            Math.abs(opp.x - WORLD.NET_X) < 250 &&
+            Math.hypot(ball.x - opp.x, ball.y - (opp.feetY - 68)) < 135
+        );
 
       if (
         imminentNetSpike &&
@@ -385,7 +408,19 @@ function computeSingleCpuMemberInput(cpuPlayer, idx, myTeam, opponentTeam, ball,
 
   // 3) Ball IS on our side — Coordinate 2v2 Receive -> Setter Toss -> Wing Spike!
   const ourTouches = rallyState.touchSide === side ? rallyState.touchCount : 0;
-  const landingX = clampToSide(brain.predictedX, side);
+  const floorPred = predictBallTrajectory(ball, WORLD.FLOOR_Y - WORLD.BALL_RADIUS - 8);
+
+  // Smart OUT leave! If opponent's untouched serve or spike is clearly sailing past our baseline, let it go OUT!
+  const leaveMargin = 26 + (1 - preset.tacticalSmartness) * 26;
+  if (ourTouches === 0 && ball.lastHitter !== side && isClearlyOutOnSide(floorPred.x, side, leaveMargin)) {
+    const safeInsideX = isLeft ? WORLD.COURT_LEFT + 75 : WORLD.COURT_RIGHT - 75;
+    if (Math.abs(cpuPlayer.x - safeInsideX) > 20) {
+      input.moveX = Math.sign(safeInsideX - cpuPlayer.x);
+    }
+    return input;
+  }
+
+  const landingX = clampToSide(brain.predictedX, side, ourTouches > 0);
 
   // Decide who owns this ball in 2v2!
   let iOwnThisBall = true;
@@ -429,7 +464,7 @@ function computeSingleCpuMemberInput(cpuPlayer, idx, myTeam, opponentTeam, ball,
 
   let targetX = landingX;
   if (shouldAttemptSpike) {
-    targetX = clampToSide(highAerialPred.x - forward * 18, side);
+    targetX = clampToSide(highAerialPred.x - forward * 18, side, ourTouches > 0);
   }
 
   if (Math.abs(targetX - cpuPlayer.x) > 13) {
@@ -437,7 +472,6 @@ function computeSingleCpuMemberInput(cpuPlayer, idx, myTeam, opponentTeam, ball,
   }
 
   // Emergency Diving Dig!
-  const floorPred = predictBallTrajectory(ball, WORLD.FLOOR_Y - WORLD.BALL_RADIUS - 8);
   const distToLanding = Math.abs(floorPred.x - cpuPlayer.x);
   const walkReachInTime = cpuPlayer.char.moveSpeed * preset.speedMult * floorPred.time + 36;
 
@@ -446,6 +480,7 @@ function computeSingleCpuMemberInput(cpuPlayer, idx, myTeam, opponentTeam, ball,
     cpuPlayer.state !== 'dive' &&
     cpuPlayer.state !== 'recover' &&
     isOnSide(floorPred.x, side, 10) &&
+    !(ourTouches === 0 && isClearlyOutOnSide(floorPred.x, side, 10)) &&
     ball.vy > 135 &&
     floorPred.time < 0.36 &&
     distToLanding > walkReachInTime * 0.82 &&

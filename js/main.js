@@ -803,16 +803,18 @@ function isMatchPointState() {
   return null;
 }
 
-function awardPoint(winnerSide, reason = 'floor', isSilentDemo = false) {
+function awardPoint(winnerSide, reason = 'in', isSilentDemo = false) {
   if (gameState.phase === 'DEMO') {
     const heavy = gameState.ball.powerLevel >= 1;
-    effects.spawnImpactRing(
-      gameState.ball.x,
-      WORLD.FLOOR_Y,
-      winnerSide === 'left' ? '#e63946' : '#1d8cf8',
-      heavy ? 92 : 64,
-      true
-    );
+    if (gameState.ball.y + gameState.ball.radius >= WORLD.FLOOR_Y - 6) {
+      effects.spawnImpactRing(
+        gameState.ball.x,
+        WORLD.FLOOR_Y,
+        winnerSide === 'left' ? '#e63946' : '#1d8cf8',
+        heavy ? 92 : 64,
+        true
+      );
+    }
     gameState.rally.serverSide = winnerSide;
     gameState.rally.touchSide = null;
     gameState.rally.touchCount = 0;
@@ -827,9 +829,14 @@ function awardPoint(winnerSide, reason = 'floor', isSilentDemo = false) {
   const prevServerSide = gameState.rally.serverSide;
   const heavy = gameState.ball.powerLevel >= 1;
   const winColor = winnerSide === 'left' ? '#e63946' : '#1d8cf8';
+  const isOutCall = reason === 'serve_out' || reason === 'out' || reason === 'block_out';
+  const touchedFloor =
+    reason !== 'serve_net' &&
+    gameState.ball.y + gameState.ball.radius >= WORLD.FLOOR_Y - 6;
 
-  if (reason === 'floor') {
-    effects.spawnImpactRing(gameState.ball.x, WORLD.FLOOR_Y, winColor, heavy ? 110 : 72, true);
+  if (touchedFloor) {
+    const ringColor = isOutCall ? '#ffb703' : winColor;
+    effects.spawnImpactRing(gameState.ball.x, WORLD.FLOOR_Y, ringColor, heavy ? 110 : 72, true);
     effects.spawnDust(gameState.ball.x, WORLD.FLOOR_Y, 0, heavy ? 13 : 7);
     effects.triggerShake(heavy ? 14 : 7, 0.25);
     if (!isSilentDemo) sound.playFloorSlam(heavy);
@@ -838,7 +845,9 @@ function awardPoint(winnerSide, reason = 'floor', isSilentDemo = false) {
   gameState.scores[winnerSide] += 1;
   gameState.stats.maxRally = Math.max(gameState.stats.maxRally, gameState.rally.rallyHits);
 
-  if (gameState.ball.lastHitter === winnerSide) {
+  // Only credit direct attack/block winners on earned winners (IN, Service Ace, or Block Touch-Out), never on opponent faults!
+  const earnedAttackWinner = reason === 'in' || reason === 'service_ace' || reason === 'block_out';
+  if (earnedAttackWinner && gameState.ball.lastHitter === winnerSide) {
     if (gameState.ball.lastShotType === 'block_kill') {
       gameState.stats.blockWinners += 1;
     } else if (['straight', 'sharp', 'lob', 'feint', 'jump_serve'].includes(gameState.ball.lastShotType)) {
@@ -846,33 +855,85 @@ function awardPoint(winnerSide, reason = 'floor', isSilentDemo = false) {
     }
   }
 
-  // Winning team celebrates with joyous fist-pumps!
+  // Winning team celebrates with joyous fist-pumps; faulting team winces!
   const winningTeam = winnerSide === 'left' ? gameState.leftTeam : gameState.rightTeam;
+  const losingTeam = winnerSide === 'left' ? gameState.rightTeam : gameState.leftTeam;
   winningTeam.forEach((p) => {
     p.state = 'celebrate';
     p.expression = 'happy';
   });
+  if (reason === 'serve_net' || reason === 'serve_out' || reason === 'serve_short' || reason === 'out') {
+    losingTeam.forEach((p) => {
+      p.expression = 'strained';
+      p.expressionTimer = 1.1;
+    });
+  }
 
-  const isAce =
-    reason === 'floor' &&
-    prevServerSide === winnerSide &&
-    gameState.rally.touchSide === null &&
-    gameState.ball.lastShotType !== 'block_kill';
-
-  const isShutoutPoint = gameState.ball.lastShotType === 'block_kill' && gameState.ball.lastHitter === winnerSide;
+  const isShutoutPoint =
+    reason === 'in' &&
+    gameState.ball.lastShotType === 'block_kill' &&
+    gameState.ball.lastHitter === winnerSide;
 
   const pointLabel =
     winnerSide === 'left' ? '1P POINT!!' : gameState.mode === 'cpu' ? 'CPU POINT!' : '2P POINT!!';
 
-  effects.spawnCallout(
-    WORLD.NET_X,
-    240,
-    isAce ? 'サービスエース!!' : isShutoutPoint ? 'ブロック決定!!' : pointLabel,
-    isAce ? 'SERVICE ACE!!' : isShutoutPoint ? 'SHUT OUT POINT!!' : `RALLY ${gameState.rally.rallyHits}`,
-    winColor
-  );
+  let calloutMain = pointLabel;
+  let calloutSub = `COURT IN • RALLY ${gameState.rally.rallyHits}`;
+  let ledText = pointLabel;
+  let commentaryText = heavy
+    ? '豪快なスパイクが相手コート内に突き刺さった！！'
+    : 'コートの空きスペースへ鮮やかに決めた！';
 
-  effects.flashLedBanner(isAce ? 'SERVICE ACE!!' : isShutoutPoint ? 'SHUT OUT BLOCK!!' : pointLabel, winColor, 2.2);
+  switch (reason) {
+    case 'service_ace':
+      calloutMain = 'サービスエース!!';
+      calloutSub = 'SERVICE ACE!!';
+      ledText = 'SERVICE ACE!!';
+      commentaryText = 'ノータッチで相手コートを射抜いた！サービスエース！！';
+      break;
+    case 'serve_net':
+      calloutMain = 'サーブネット!!';
+      calloutSub = 'SERVE FAULT';
+      ledText = 'SERVE NET FAULT!';
+      commentaryText = 'サーブがネットを越えず！相手チームに得点が入ります！';
+      break;
+    case 'serve_short':
+      calloutMain = 'サーブミス!!';
+      calloutSub = 'SERVE FAULT';
+      ledText = 'SERVE FAULT!';
+      commentaryText = 'サーブが相手コートに入らず！相手チームの得点です！';
+      break;
+    case 'serve_out':
+      calloutMain = 'サーブアウト!!';
+      calloutSub = 'SERVE OUT';
+      ledText = 'SERVE OUT!';
+      commentaryText = 'サーブがエンドラインを割ってアウト！相手の得点です！';
+      break;
+    case 'block_out':
+      calloutMain = 'ワンタッチアウト!!';
+      calloutSub = 'TOUCH OUT!!';
+      ledText = 'BLOCK TOUCH OUT!!';
+      commentaryText = 'ブロックを弾いてコート外へ！ワンタッチアウトで得点！';
+      break;
+    case 'out':
+      calloutMain = 'アウト!!';
+      calloutSub = 'OUT OF BOUNDS';
+      ledText = 'OUT OF BOUNDS!';
+      commentaryText = 'エンドラインを割ってアウト！！相手チームの得点です！';
+      break;
+    default:
+      if (isShutoutPoint) {
+        calloutMain = 'ブロック決定!!';
+        calloutSub = 'SHUT OUT POINT!!';
+        ledText = 'SHUT OUT BLOCK!!';
+        commentaryText = '鉄壁のドシャットブロックが相手コートに叩き込まれた！！';
+      }
+      break;
+  }
+
+  effects.spawnCallout(WORLD.NET_X, 240, calloutMain, calloutSub, winColor);
+  effects.flashLedBanner(ledText, winColor, 2.2);
+  effects.setCommentary(commentaryText, winColor, 2.3);
   effects.triggerCrowdCheer(1.8);
   if (!isSilentDemo) {
     sound.playCrowdCheer();
@@ -1120,10 +1181,9 @@ function stepSimulation(dt) {
       gameState.phase = 'RALLY';
     }
 
-    const landedSide = updateBallPhysics(gameState.ball, dt, gameState.net, gameState.rally, callbacks);
-    if (landedSide) {
-      const winner = landedSide === 'left' ? 'right' : 'left';
-      awardPoint(winner, 'floor', isDemo);
+    const outcome = updateBallPhysics(gameState.ball, dt, gameState.net, gameState.rally, callbacks);
+    if (outcome) {
+      awardPoint(outcome.winnerSide, outcome.reason, isDemo);
     }
   }
 

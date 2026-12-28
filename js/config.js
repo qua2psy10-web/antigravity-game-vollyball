@@ -1,19 +1,21 @@
 /**
- * IGNITE VOLLEY - Game Configuration, Physics Constants, Character Roster & AI Presets
+ * IGNITE VOLLEY - Game Configuration, Official Court Line Bounds, Character Roster & AI Presets
  */
 
 export const WORLD = {
   WIDTH: 1280,
   HEIGHT: 720,
   FLOOR_Y: 632,
-  WALL_LEFT: 56,
-  WALL_RIGHT: 1224,
+  WALL_LEFT: 36,        // Outer arena movement limit (maple free zone)
+  WALL_RIGHT: 1244,     // Outer arena movement limit (maple free zone)
+  COURT_LEFT: 104,      // Official Left White Baseline (outside = OUT!)
+  COURT_RIGHT: 1176,    // Official Right White Baseline (outside = OUT!)
   NET_X: 640,
   NET_TOP_Y: 404,
   NET_HALF_WIDTH: 9,
-  BLOCK_NET_ZONE: 126,  // Distance from net where jumping forms an active block wall
+  BLOCK_NET_ZONE: 126,
   GRAVITY: 1960,
-  BALL_GRAVITY: 1230,   // Balanced hang-time for crisp 2v2 receive -> toss -> spike combos
+  BALL_GRAVITY: 1230,
   BALL_RADIUS: 25,
   MAX_TOUCHES: 3,
 };
